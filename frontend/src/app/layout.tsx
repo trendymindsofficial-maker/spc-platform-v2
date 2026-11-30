@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -35,17 +35,42 @@ export const metadata: Metadata = {
 
   applicationName: "Student Benefit Card",
 
-  authors: [
-    {
-      name: "Student Benefit Card",
-    },
-  ],
-
+  authors: [{ name: "Student Benefit Card" }],
   creator: "Student Benefit Card",
   publisher: "Student Benefit Card",
 
   alternates: {
     canonical: "https://www.studentbenefitcard.com",
+  },
+
+  manifest: "/manifest.webmanifest",
+
+  icons: {
+    icon: [
+      {
+        url: "/sbc-icon-192.png",
+        sizes: "192x192",
+        type: "image/png",
+      },
+      {
+        url: "/sbc-icon-512.png",
+        sizes: "512x512",
+        type: "image/png",
+      },
+    ],
+    apple: [
+      {
+        url: "/apple-touch-icon.png",
+        sizes: "180x180",
+        type: "image/png",
+      },
+    ],
+  },
+
+  appleWebApp: {
+    capable: true,
+    title: "SBC",
+    statusBarStyle: "black-translucent",
   },
 
   openGraph: {
@@ -73,6 +98,12 @@ export const metadata: Metadata = {
       follow: true,
     },
   },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#0B0B0B",
 };
 
 export default function RootLayout({

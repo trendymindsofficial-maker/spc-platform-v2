@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import PWAInstallButton from "@/components/PWAInstallButton";
 
 const categories = [
   ["🍽️", "Food & Beverages", "Eat & Save", "bg-[#fff5e8]"],
@@ -160,6 +161,9 @@ export default function Home() {
           </div>
         </div>
       </section>
+      {/* PWA INSTALL */}
+      <PWAInstallButton />
+
       {/* CATEGORIES */}
       <section className="border-b border-black/[.05] bg-white px-4 py-8 sm:px-6">
         <div className="mx-auto grid max-w-[1400px] grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
