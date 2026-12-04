@@ -127,6 +127,68 @@ paymentRouter.get(
   })
 );
 
+
+paymentRouter.get(
+  "/outlet-unlock/status",
+  requireUser,
+  asyncHandler(async (req, res) => {
+    const uid = currentUser(req).uid;
+    const db = getDb();
+
+    const settingsSnap = await db.collection("outletPremiumSettings").get();
+
+    const outlets = await Promise.all(
+      settingsSnap.docs.map(async (settingsDoc) => {
+        const settings = settingsDoc.data();
+        const businessId = settingsDoc.id;
+        const baseValue = Number(settings.baseDiscountPercent ?? 10);
+        const extraValue = Number(settings.extraDiscountPercent ?? 0);
+        const validBase = Number.isInteger(baseValue) && baseValue >= 0 && baseValue <= 100;
+        const validExtra = Number.isInteger(extraValue) && extraValue >= 0 && extraValue <= 100;
+        if (!validBase || !validExtra || baseValue + extraValue > 100) return null;
+
+        const unlockSnap = await db
+          .collection("studentOutletUnlocks")
+          .doc(`${uid}_${businessId}`)
+          .get();
+        const unlock = unlockSnap.exists ? unlockSnap.data() || {} : {};
+        const expiresAt = toDate(unlock.expiresAt);
+        const active =
+          unlock.status === "active" &&
+          !!expiresAt &&
+          expiresAt.getTime() > Date.now();
+
+        const paidBase = Number(unlock.baseDiscountPercent ?? 10);
+        const paidExtra = Number(unlock.extraDiscountPercent ?? 0);
+        const paidTotal = Number(unlock.totalDiscountPercent ?? paidBase + paidExtra);
+        const premiumValid =
+          active &&
+          Number.isInteger(paidBase) &&
+          Number.isInteger(paidExtra) &&
+          paidExtra > 0 &&
+          paidBase >= 0 &&
+          paidBase + paidExtra <= 100 &&
+          paidTotal === paidBase + paidExtra;
+
+        return {
+          businessId,
+          enabled: settings.enabled === true && extraValue > 0,
+          baseDiscountPercent: premiumValid ? paidBase : baseValue,
+          extraDiscountPercent: settings.enabled === true ? extraValue : 0,
+          totalDiscountPercent: premiumValid ? paidTotal : baseValue,
+          premiumActive: premiumValid,
+          expiresAt: premiumValid ? expiresAt!.toISOString() : null,
+        };
+      })
+    );
+
+    res.json({
+      success: true,
+      outlets: outlets.filter(Boolean),
+    });
+  })
+);
+
 paymentRouter.post(
   "/create-order",
   requireUser,
@@ -280,9 +342,17 @@ paymentRouter.post(
       throw badRequest("Premium unlock is available only for approved outlets.");
     }
 
+    const baseDiscountPercent = Number(settings.baseDiscountPercent ?? 10);
+    const extraDiscountPercent = Number(settings.extraDiscountPercent);
+    const totalDiscountPercent = baseDiscountPercent + extraDiscountPercent;
+
     if (
       settings.enabled !== true ||
-      ![5, 10].includes(Number(settings.extraDiscountPercent))
+      !Number.isInteger(baseDiscountPercent) ||
+      !Number.isInteger(extraDiscountPercent) ||
+      baseDiscountPercent < 0 ||
+      extraDiscountPercent <= 0 ||
+      baseDiscountPercent + extraDiscountPercent > 100
     ) {
       throw badRequest("Premium unlock is not currently available for this outlet.");
     }
@@ -305,7 +375,9 @@ paymentRouter.post(
       amountPaise: OUTLET_UNLOCK_AMOUNT_PAISE,
       currency: "INR",
       purpose: "outlet_unlock",
-      extraDiscountPercent: Number(settings.extraDiscountPercent),
+      baseDiscountPercent,
+      extraDiscountPercent,
+      totalDiscountPercent,
       validityDays: OUTLET_UNLOCK_VALIDITY_DAYS,
       status: "initiated",
       provider: "PhonePe",
@@ -484,7 +556,11 @@ paymentRouter.post(
       Number(order.amountPaise) !== OUTLET_UNLOCK_AMOUNT_PAISE ||
       String(order.currency || "").toUpperCase() !== "INR" ||
       Number(order.validityDays) !== OUTLET_UNLOCK_VALIDITY_DAYS ||
-      ![5, 10].includes(Number(order.extraDiscountPercent))
+      !Number.isInteger(Number(order.baseDiscountPercent ?? 10)) ||
+      !Number.isInteger(Number(order.extraDiscountPercent)) ||
+      Number(order.baseDiscountPercent ?? 10) < 0 ||
+      Number(order.extraDiscountPercent) <= 0 ||
+      Number(order.baseDiscountPercent ?? 10) + Number(order.extraDiscountPercent) > 100
     ) {
       throw new ApiError(409, "Outlet unlock order details do not match.");
     }
@@ -543,7 +619,9 @@ paymentRouter.post(
       providerOrderId: statusProviderOrderId,
       amount: OUTLET_UNLOCK_AMOUNT,
       currency: "INR",
+      baseDiscountPercent: Number(order.baseDiscountPercent ?? 10),
       extraDiscountPercent: Number(order.extraDiscountPercent),
+      totalDiscountPercent: Number(order.totalDiscountPercent ?? (Number(order.baseDiscountPercent ?? 10) + Number(order.extraDiscountPercent))),
     });
 
     res.json({
@@ -554,8 +632,9 @@ paymentRouter.post(
       businessId: String(order.businessId || ""),
       activatedAt: result.activatedAt,
       expiresAt: result.expiresAt,
+      baseDiscountPercent: Number(order.baseDiscountPercent ?? 10),
       extraDiscountPercent: Number(order.extraDiscountPercent),
-      totalDiscountPercent: 10 + Number(order.extraDiscountPercent),
+      totalDiscountPercent: Number(order.totalDiscountPercent ?? (Number(order.baseDiscountPercent ?? 10) + Number(order.extraDiscountPercent))),
     });
   })
 );
@@ -652,7 +731,9 @@ paymentRouter.post(
       const unlockOrder = unlockOrderSnap.data() || {};
       const uid = String(unlockOrder.uid || "");
       const businessId = String(unlockOrder.businessId || "");
+      const baseDiscountPercent = Number(unlockOrder.baseDiscountPercent ?? 10);
       const extraDiscountPercent = Number(unlockOrder.extraDiscountPercent);
+      const totalDiscountPercent = Number(unlockOrder.totalDiscountPercent ?? (baseDiscountPercent + extraDiscountPercent));
 
       if (
         !uid ||
@@ -668,7 +749,12 @@ paymentRouter.post(
         Number(unlockOrder.amountPaise) !== OUTLET_UNLOCK_AMOUNT_PAISE ||
         String(unlockOrder.currency || "").toUpperCase() !== "INR" ||
         Number(unlockOrder.validityDays) !== OUTLET_UNLOCK_VALIDITY_DAYS ||
-        ![5, 10].includes(extraDiscountPercent)
+        !Number.isInteger(baseDiscountPercent) ||
+        !Number.isInteger(extraDiscountPercent) ||
+        baseDiscountPercent < 0 ||
+        extraDiscountPercent <= 0 ||
+        totalDiscountPercent !== baseDiscountPercent + extraDiscountPercent ||
+        totalDiscountPercent > 100
       ) {
         throw badRequest("Invalid SBC outlet unlock order amount or settings.");
       }
@@ -724,7 +810,9 @@ paymentRouter.post(
         providerOrderId: unlockProviderOrderId,
         amount: OUTLET_UNLOCK_AMOUNT,
         currency: "INR",
+        baseDiscountPercent,
         extraDiscountPercent,
+        totalDiscountPercent,
       });
 
       res.status(200).json({

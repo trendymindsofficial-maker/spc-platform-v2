@@ -4,7 +4,7 @@ import { toDate } from "./dates";
 import { getDb } from "./firebase-admin";
 
 export interface OutletDiscountResult {
-  baseDiscountPercent: 10;
+  baseDiscountPercent: number;
   extraDiscountPercent: number;
   totalDiscountPercent: number;
   premiumActive: boolean;
@@ -16,40 +16,37 @@ export async function getOutletDiscount(
   businessId: string
 ): Promise<OutletDiscountResult> {
   const db = getDb();
-
-  const unlockRef = db
-    .collection("studentOutletUnlocks")
-    .doc(`${uid}_${businessId}`);
-
-  const settingsRef = db
-    .collection("outletPremiumSettings")
-    .doc(businessId);
-
-  const unlockSnap = await transaction.get(unlockRef);
-  const settingsSnap = await transaction.get(settingsRef);
-
+  const unlockRef = db.collection("studentOutletUnlocks").doc(`${uid}_${businessId}`);
+  const settingsRef = db.collection("outletPremiumSettings").doc(businessId);
   const businessRef = db.collection("businesses").doc(businessId);
-  const businessSnap = await transaction.get(businessRef);
 
-  const baseDiscountPercent = 10 as const;
+  const [unlockSnap, settingsSnap, businessSnap] = await Promise.all([
+    transaction.get(unlockRef),
+    transaction.get(settingsRef),
+    transaction.get(businessRef),
+  ]);
 
-  if (
-    !unlockSnap.exists ||
-    !settingsSnap.exists ||
-    !businessSnap.exists ||
-    businessSnap.data()?.status !== "approved"
-  ) {
-    return {
-      baseDiscountPercent,
-      extraDiscountPercent: 0,
-      totalDiscountPercent: baseDiscountPercent,
-      premiumActive: false,
-    };
-  }
+  const settings = settingsSnap.exists ? settingsSnap.data() || {} : {};
+  const businessApproved =
+    businessSnap.exists &&
+    String(businessSnap.data()?.status || "").toLowerCase() === "approved";
+
+  const configuredBase = Number(settings.baseDiscountPercent ?? 10);
+  const baseDiscountPercent =
+    Number.isInteger(configuredBase) && configuredBase >= 0 && configuredBase <= 100
+      ? configuredBase
+      : 0;
+
+  const freeResult = {
+    baseDiscountPercent,
+    extraDiscountPercent: 0,
+    totalDiscountPercent: baseDiscountPercent,
+    premiumActive: false,
+  };
+
+  if (!businessApproved || !unlockSnap.exists) return freeResult;
 
   const unlock = unlockSnap.data() || {};
-  const settings = settingsSnap.data() || {};
-
   const paymentId = String(unlock.paymentId || "");
   const expiry = toDate(unlock.expiresAt);
   const now = new Date();
@@ -58,35 +55,22 @@ export async function getOutletDiscount(
     unlock.status !== "active" ||
     unlock.uid !== uid ||
     unlock.businessId !== businessId ||
-    settings.enabled !== true ||
-    ![5, 10].includes(Number(settings.extraDiscountPercent)) ||
-    Number(unlock.extraDiscountPercent) !== Number(settings.extraDiscountPercent) ||
     !paymentId ||
     !expiry ||
     expiry.getTime() <= now.getTime()
   ) {
-    return {
-      baseDiscountPercent,
-      extraDiscountPercent: 0,
-      totalDiscountPercent: baseDiscountPercent,
-      premiumActive: false,
-    };
+    return freeResult;
   }
 
   const paymentRef = db.collection("outletUnlockPayments").doc(paymentId);
   const paymentSnap = await transaction.get(paymentRef);
-
-  if (!paymentSnap.exists) {
-    return {
-      baseDiscountPercent,
-      extraDiscountPercent: 0,
-      totalDiscountPercent: baseDiscountPercent,
-      premiumActive: false,
-    };
-  }
+  if (!paymentSnap.exists) return freeResult;
 
   const payment = paymentSnap.data() || {};
   const paymentExpiry = toDate(payment.expiresAt);
+  const paidBase = Number(unlock.baseDiscountPercent ?? payment.baseDiscountPercent ?? 10);
+  const paidExtra = Number(unlock.extraDiscountPercent ?? payment.extraDiscountPercent);
+  const paidTotal = Number(unlock.totalDiscountPercent ?? payment.totalDiscountPercent ?? paidBase + paidExtra);
 
   if (
     payment.status !== "paid" ||
@@ -100,22 +84,23 @@ export async function getOutletDiscount(
     String(payment.currency || "").toUpperCase() !== "INR" ||
     !payment.providerOrderId ||
     !paymentExpiry ||
-    paymentExpiry.getTime() !== expiry.getTime()
+    paymentExpiry.getTime() !== expiry.getTime() ||
+    !Number.isInteger(paidBase) ||
+    !Number.isInteger(paidExtra) ||
+    paidBase < 0 ||
+    paidExtra <= 0 ||
+    paidBase + paidExtra > 100 ||
+    paidTotal !== paidBase + paidExtra ||
+    paidBase !== Number(payment.baseDiscountPercent ?? paidBase) ||
+    paidExtra !== Number(payment.extraDiscountPercent ?? paidExtra)
   ) {
-    return {
-      baseDiscountPercent,
-      extraDiscountPercent: 0,
-      totalDiscountPercent: baseDiscountPercent,
-      premiumActive: false,
-    };
+    return freeResult;
   }
 
-  const extraDiscountPercent = Number(settings.extraDiscountPercent);
-
   return {
-    baseDiscountPercent,
-    extraDiscountPercent,
-    totalDiscountPercent: baseDiscountPercent + extraDiscountPercent,
+    baseDiscountPercent: paidBase,
+    extraDiscountPercent: paidExtra,
+    totalDiscountPercent: paidTotal,
     premiumActive: true,
   };
 }

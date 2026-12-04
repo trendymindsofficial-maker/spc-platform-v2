@@ -483,14 +483,28 @@ adminRouter.put(
     const adminUid = currentUser(req).uid;
     const businessId = readString(req.body?.businessId);
     const enabled = req.body?.enabled;
+    const baseDiscountPercent = Number(req.body?.baseDiscountPercent);
     const extraDiscountPercent = Number(req.body?.extraDiscountPercent);
+    const totalDiscountPercent = baseDiscountPercent + extraDiscountPercent;
 
     if (!businessId || typeof enabled !== "boolean") {
       throw badRequest("Business ID and Premium enabled status are required.");
     }
 
-    if (![5, 10].includes(extraDiscountPercent)) {
-      throw badRequest("Premium extra discount must be either 5% or 10%.");
+    if (
+      !Number.isInteger(baseDiscountPercent) ||
+      !Number.isInteger(extraDiscountPercent) ||
+      baseDiscountPercent < 0 ||
+      extraDiscountPercent < 0 ||
+      baseDiscountPercent > 100 ||
+      extraDiscountPercent > 100 ||
+      totalDiscountPercent > 100
+    ) {
+      throw badRequest("Discount percentages must be whole numbers between 0 and 100, and the total cannot exceed 100%.");
+    }
+
+    if (enabled && extraDiscountPercent <= 0) {
+      throw badRequest("Premium Unlock requires an extra discount greater than 0%.");
     }
 
     const db = getDb();
@@ -509,8 +523,9 @@ adminRouter.put(
       {
         businessId,
         enabled,
-        baseDiscountPercent: 10,
+        baseDiscountPercent,
         extraDiscountPercent,
+        totalDiscountPercent,
         unlockAmount: 39,
         validityDays: 30,
         updatedBy: adminUid,
@@ -519,6 +534,13 @@ adminRouter.put(
       { merge: true }
     );
 
-    res.json({ success: true, businessId, enabled, extraDiscountPercent });
+    res.json({
+      success: true,
+      businessId,
+      enabled,
+      baseDiscountPercent,
+      extraDiscountPercent,
+      totalDiscountPercent,
+    });
   })
 );

@@ -34,7 +34,8 @@ export default function AdminBusinesses() {
   const [actionLoading, setActionLoading] = useState<string | null>(null);
 
   const [premiumEnabled, setPremiumEnabled] = useState(false);
-  const [premiumDiscount, setPremiumDiscount] = useState<5 | 10>(5);
+  const [premiumBaseDiscount, setPremiumBaseDiscount] = useState(10);
+  const [premiumDiscount, setPremiumDiscount] = useState(5);
   const [premiumLoading, setPremiumLoading] = useState(false);
   const [premiumLoadFailed, setPremiumLoadFailed] = useState(false);
   const [premiumSaving, setPremiumSaving] = useState(false);
@@ -326,7 +327,12 @@ export default function AdminBusinesses() {
       );
 
       setPremiumEnabled(Boolean(setting?.enabled));
-      setPremiumDiscount(setting?.extraDiscountPercent === 10 ? 10 : 5);
+      setPremiumBaseDiscount(Number.isInteger(Number(setting?.baseDiscountPercent))
+        ? Number(setting.baseDiscountPercent)
+        : 10);
+      setPremiumDiscount(Number.isInteger(Number(setting?.extraDiscountPercent))
+        ? Number(setting.extraDiscountPercent)
+        : 5);
     } catch (error) {
       setPremiumLoadFailed(true);
       console.error("Premium settings load error:", error);
@@ -351,6 +357,24 @@ export default function AdminBusinesses() {
       return;
     }
 
+    const totalDiscount = premiumBaseDiscount + premiumDiscount;
+
+    if (
+      !Number.isInteger(premiumBaseDiscount) ||
+      !Number.isInteger(premiumDiscount) ||
+      premiumBaseDiscount < 0 ||
+      premiumDiscount < 0 ||
+      totalDiscount > 100
+    ) {
+      alert("Discount percentages must be whole numbers and their total cannot exceed 100%.");
+      return;
+    }
+
+    if (premiumEnabled && premiumDiscount <= 0) {
+      alert("Set a Premium Extra Discount greater than 0%, or disable Premium Unlock.");
+      return;
+    }
+
     try {
       setPremiumSaving(true);
       const token = await user.getIdToken();
@@ -364,6 +388,7 @@ export default function AdminBusinesses() {
         body: JSON.stringify({
           businessId: selectedBusiness.id,
           enabled: premiumEnabled,
+          baseDiscountPercent: premiumBaseDiscount,
           extraDiscountPercent: premiumDiscount,
         }),
       });
@@ -1238,7 +1263,7 @@ export default function AdminBusinesses() {
                             Premium Outlet Unlock
                           </h3>
                           <p className="mt-1 text-xs text-white/60">
-                            Basic 10% OFF is free. Premium adds an extra discount.
+                            Configure the free discount and the additional Premium discount for this outlet.
                           </p>
                         </div>
                         <span className="rounded-full bg-[#d4af37]/15 px-3 py-1 text-xs font-bold text-[#f1cf63]">
@@ -1268,19 +1293,49 @@ export default function AdminBusinesses() {
                             />
                           </label>
 
-                          <div>
-                            <label className="mb-2 block text-sm font-semibold text-white/80">
-                              Extra Premium Discount
-                            </label>
-                            <select
-                              value={premiumDiscount}
-                              onChange={(e) => setPremiumDiscount(Number(e.target.value) as 5 | 10)}
-                              disabled={String(selectedBusiness.status || "").toLowerCase() !== "approved"}
-                              className="w-full rounded-xl border border-white/15 bg-[#132238] p-3 text-white outline-none focus:border-[#d4af37]"
-                            >
-                              <option value={5}>Extra 5% OFF — Total 15%</option>
-                              <option value={10}>Extra 10% OFF — Total 20%</option>
-                            </select>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div>
+                              <label className="mb-2 block text-sm font-semibold text-white/80">
+                                Free Offer Discount (%)
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                max="100"
+                                step="1"
+                                value={premiumBaseDiscount}
+                                onChange={(e) => setPremiumBaseDiscount(Number(e.target.value))}
+                                disabled={String(selectedBusiness.status || "").toLowerCase() !== "approved"}
+                                className="w-full rounded-xl border border-white/15 bg-[#132238] p-3 text-white outline-none focus:border-[#d4af37]"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-2 block text-sm font-semibold text-white/80">
+                                Premium Extra Discount (%)
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                max="100"
+                                step="1"
+                                value={premiumDiscount}
+                                onChange={(e) => setPremiumDiscount(Number(e.target.value))}
+                                disabled={String(selectedBusiness.status || "").toLowerCase() !== "approved"}
+                                className="w-full rounded-xl border border-white/15 bg-[#132238] p-3 text-white outline-none focus:border-[#d4af37]"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="rounded-xl border border-[#d4af37]/30 bg-[#d4af37]/10 p-4">
+                            <p className="text-xs font-bold uppercase tracking-wider text-white/60">
+                              Total Discount
+                            </p>
+                            <p className="mt-1 text-3xl font-black text-[#f1cf63]">
+                              {premiumBaseDiscount + premiumDiscount}% OFF
+                            </p>
+                            <p className="mt-1 text-xs text-white/60">
+                              Free {premiumBaseDiscount}% + Premium extra {premiumDiscount}%
+                            </p>
                           </div>
 
                           {String(selectedBusiness.status || "").toLowerCase() !== "approved" && (

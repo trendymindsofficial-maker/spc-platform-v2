@@ -116,6 +116,15 @@ export default function StudentOffers() {
   const [unlockPaymentMessage, setUnlockPaymentMessage] = useState("");
   const [unlockPaymentStatus, setUnlockPaymentStatus] = useState<"success" | "pending" | "failed" | "">("");
   const [unlockVerifying, setUnlockVerifying] = useState(false);
+  const [outletPremiumStatuses, setOutletPremiumStatuses] = useState<Record<string, {
+    enabled: boolean;
+    baseDiscountPercent: number;
+    extraDiscountPercent: number;
+    totalDiscountPercent: number;
+    premiumActive: boolean;
+    expiresAt: string | null;
+  }>>({});
+  const [unlockingBusinessId, setUnlockingBusinessId] = useState<string | null>(null);
 
   const [offers, setOffers] =
     useState<Offer[]>([]);
@@ -222,6 +231,9 @@ export default function StudentOffers() {
             await Promise.all([
               loadOffers(),
               loadCategories(),
+              loadOutletPremiumStatus().catch((error) =>
+                console.error("Outlet premium status loading error:", error)
+              ),
             ]);
 
             await loadBusinessUsage(
@@ -505,6 +517,77 @@ export default function StudentOffers() {
    * LOAD OFFERS
    * ==========================================
    */
+
+  const loadOutletPremiumStatus = async () => {
+    const user = auth.currentUser;
+    if (!user) return;
+
+    const token = await user.getIdToken();
+    const response = await apiFetch("/api/payment/outlet-unlock/status", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      throw new Error(result.message || result.error || "Unable to load outlet discounts.");
+    }
+
+    const mapped: Record<string, {
+      enabled: boolean;
+      baseDiscountPercent: number;
+      extraDiscountPercent: number;
+      totalDiscountPercent: number;
+      premiumActive: boolean;
+      expiresAt: string | null;
+    }> = {};
+
+    for (const outlet of result.outlets || []) {
+      if (outlet.businessId) {
+        mapped[outlet.businessId] = {
+          enabled: Boolean(outlet.enabled),
+          baseDiscountPercent: Number(outlet.baseDiscountPercent || 0),
+          extraDiscountPercent: Number(outlet.extraDiscountPercent || 0),
+          totalDiscountPercent: Number(outlet.totalDiscountPercent || 0),
+          premiumActive: Boolean(outlet.premiumActive),
+          expiresAt: outlet.expiresAt || null,
+        };
+      }
+    }
+
+    setOutletPremiumStatuses(mapped);
+  };
+
+  const unlockOutletPremium = async (businessId: string) => {
+    const user = auth.currentUser;
+    if (!user) {
+      router.replace("/student/login");
+      return;
+    }
+
+    try {
+      setUnlockingBusinessId(businessId);
+      const token = await user.getIdToken();
+      const response = await apiFetch("/api/payment/outlet-unlock/create-order", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ businessId }),
+      });
+      const result = await response.json();
+
+      if (!response.ok || !result.success || !result.redirectUrl) {
+        throw new Error(result.message || result.error || "Unable to start payment.");
+      }
+
+      window.location.assign(result.redirectUrl);
+    } catch (error) {
+      console.error("Outlet premium unlock error:", error);
+      alert(error instanceof Error ? error.message : "Unable to start payment.");
+      setUnlockingBusinessId(null);
+    }
+  };
 
   const loadOffers = async () => {
     try {
@@ -2292,6 +2375,12 @@ const closeOfferDetails = () => {
           <div className="space-y-4">
             {filteredOffers.map((offer) => {
               const usedCount = getUsageCount(offer.businessId);
+              const premiumStatus = offer.businessId
+                ? outletPremiumStatuses[offer.businessId]
+                : undefined;
+              const hasPremiumOffer = Boolean(
+                premiumStatus?.enabled && premiumStatus.extraDiscountPercent > 0
+              );
 
               return (
                 <article
@@ -2346,12 +2435,42 @@ const closeOfferDetails = () => {
                             {offer.category || "Other"}
                           </span>
 
-                          {offer.discount && (
+                          {premiumStatus ? (
+                            premiumStatus.baseDiscountPercent > 0 && (
+                              <span className="rounded-full bg-[#fff7dc] px-2 py-1 text-[9px] font-black text-[#9a7100] sm:text-[10px]">
+                                🎁 {premiumStatus.baseDiscountPercent}% OFF
+                              </span>
+                            )
+                          ) : offer.discount ? (
                             <span className="rounded-full bg-[#fff7dc] px-2 py-1 text-[9px] font-black text-[#9a7100] sm:text-[10px]">
                               🎁 {offer.discount}
                             </span>
-                          )}
+                          ) : null}
                         </div>
+
+                        {hasPremiumOffer && (
+                          <div className="mt-2 rounded-xl border border-[#d4af37]/30 bg-[#fffaf0] p-2">
+                            {premiumStatus?.premiumActive ? (
+                              <p className="text-[10px] font-black text-emerald-700">
+                                ✓ Premium Active · {premiumStatus.totalDiscountPercent}% OFF
+                              </p>
+                            ) : (
+                              <>
+                                <p className="text-[10px] font-black text-[#8a680c]">
+                                  Unlock to get extra {premiumStatus?.extraDiscountPercent}% OFF
+                                </p>
+                                <button
+                                  type="button"
+                                  disabled={unlockingBusinessId !== null}
+                                  onClick={() => offer.businessId && unlockOutletPremium(offer.businessId)}
+                                  className="mt-2 rounded-lg bg-[#111827] px-3 py-2 text-[10px] font-black text-[#f5d778] disabled:opacity-60"
+                                >
+                                  {unlockingBusinessId === offer.businessId ? "Processing..." : "Unlock ₹39 · 30 Days"}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
 
                         <p className="mt-2 line-clamp-2 text-[9px] leading-4 text-slate-500 sm:text-[10px] sm:leading-5">
                           {offer.description || "Exclusive benefits available for SBC students."}
@@ -2596,11 +2715,57 @@ const closeOfferDetails = () => {
                   {detailsOffer.title || "SBC Offer"}
                 </h3>
 
-                {detailsOffer.discount && (
-                  <p className="mt-2 text-3xl font-black text-[#b18a16]">
-                    {detailsOffer.discount}
-                  </p>
-                )}
+                {(() => {
+                  const status = detailsOffer.businessId
+                    ? outletPremiumStatuses[detailsOffer.businessId]
+                    : undefined;
+
+                  if (!status) {
+                    return detailsOffer.discount ? (
+                      <p className="mt-2 text-3xl font-black text-[#b18a16]">
+                        {detailsOffer.discount}
+                      </p>
+                    ) : null;
+                  }
+
+                  return (
+                    <div className="mt-3 space-y-3">
+                      {status.baseDiscountPercent > 0 && (
+                        <p className="text-3xl font-black text-[#b18a16]">
+                          {status.baseDiscountPercent}% OFF
+                        </p>
+                      )}
+                      {status.enabled && status.extraDiscountPercent > 0 && (
+                        <div className="rounded-2xl border border-[#d4af37]/30 bg-[#fffaf0] p-4">
+                          {status.premiumActive ? (
+                            <p className="font-black text-emerald-700">
+                              ✓ Premium Active · {status.totalDiscountPercent}% OFF
+                            </p>
+                          ) : (
+                            <>
+                              <p className="font-black text-[#8a680c]">
+                                Unlock to get extra {status.extraDiscountPercent}% OFF
+                              </p>
+                              <p className="mt-1 text-xs text-slate-600">
+                                Premium discount valid for 30 days after payment.
+                              </p>
+                              <button
+                                type="button"
+                                disabled={unlockingBusinessId !== null}
+                                onClick={() => detailsOffer.businessId && unlockOutletPremium(detailsOffer.businessId)}
+                                className="mt-3 w-full rounded-xl bg-[#111827] px-4 py-3 font-black text-[#f5d778] disabled:opacity-60"
+                              >
+                                {unlockingBusinessId === detailsOffer.businessId
+                                  ? "Processing..."
+                                  : "Unlock Premium · ₹39"}
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
               </div>
 

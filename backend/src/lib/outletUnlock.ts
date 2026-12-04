@@ -15,7 +15,9 @@ export interface GrantOutletUnlockInput {
   providerOrderId: string;
   amount: number;
   currency: string;
+  baseDiscountPercent: number;
   extraDiscountPercent: number;
+  totalDiscountPercent: number;
 }
 
 export interface GrantOutletUnlockResult {
@@ -40,7 +42,12 @@ export async function grantOutletUnlock(
   if (
     input.amount !== OUTLET_UNLOCK_AMOUNT ||
     input.currency.toUpperCase() !== "INR" ||
-    ![5, 10].includes(input.extraDiscountPercent)
+    !Number.isInteger(input.baseDiscountPercent) ||
+    !Number.isInteger(input.extraDiscountPercent) ||
+    input.baseDiscountPercent < 0 ||
+    input.extraDiscountPercent <= 0 ||
+    input.baseDiscountPercent + input.extraDiscountPercent > 100 ||
+    input.totalDiscountPercent !== input.baseDiscountPercent + input.extraDiscountPercent
   ) {
     throw new Error("INVALID_OUTLET_UNLOCK_PAYMENT_DETAILS");
   }
@@ -73,7 +80,9 @@ export async function grantOutletUnlock(
       String(order.purpose || "") !== "outlet_unlock" ||
       Number(order.amountPaise) !== OUTLET_UNLOCK_AMOUNT_PAISE ||
       String(order.currency || "").toUpperCase() !== "INR" ||
+      Number(order.baseDiscountPercent ?? 10) !== input.baseDiscountPercent ||
       Number(order.extraDiscountPercent) !== input.extraDiscountPercent ||
+      Number(order.totalDiscountPercent ?? (Number(order.baseDiscountPercent ?? 10) + Number(order.extraDiscountPercent))) !== input.totalDiscountPercent ||
       Number(order.validityDays) !== OUTLET_UNLOCK_VALIDITY_DAYS
     ) {
       throw new Error("OUTLET_UNLOCK_ORDER_DETAILS_CONFLICT");
@@ -133,6 +142,9 @@ export async function grantOutletUnlock(
       amount: OUTLET_UNLOCK_AMOUNT,
       amountPaise: OUTLET_UNLOCK_AMOUNT_PAISE,
       currency: "INR",
+      baseDiscountPercent: input.baseDiscountPercent,
+      extraDiscountPercent: input.extraDiscountPercent,
+      totalDiscountPercent: input.totalDiscountPercent,
       status: "paid",
       activatedAt: Timestamp.fromDate(now),
       expiresAt: Timestamp.fromDate(expiry),
@@ -143,9 +155,9 @@ export async function grantOutletUnlock(
       uid: input.uid,
       businessId: input.businessId,
       status: "active",
-      baseDiscountPercent: 10,
+      baseDiscountPercent: input.baseDiscountPercent,
       extraDiscountPercent: input.extraDiscountPercent,
-      totalDiscountPercent: 10 + input.extraDiscountPercent,
+      totalDiscountPercent: input.totalDiscountPercent,
       paymentId: input.paymentId,
       orderId: input.orderId,
       amount: OUTLET_UNLOCK_AMOUNT,
