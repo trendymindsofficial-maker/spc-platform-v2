@@ -241,8 +241,8 @@ export default function StudentOffers() {
                 businessId: data.businessId || "",
               }),
               businessName: approvedBusinessName,
-              appliedDiscountPercent: Number(data.appliedDiscountPercent ?? 10),
-              baseDiscountPercent: Number(data.baseDiscountPercent ?? 10),
+              appliedDiscountPercent: Number(data.appliedDiscountPercent ?? data.baseDiscountPercent ?? 0),
+              baseDiscountPercent: Number(data.baseDiscountPercent ?? data.appliedDiscountPercent ?? 0),
               extraDiscountPercent: Number(data.extraDiscountPercent ?? 0),
               premiumActive: data.premiumActive === true,
             };
@@ -1352,8 +1352,8 @@ const redeemMyBenefit = async () => {
     setApprovedOffer({
       ...selectedOffer,
       businessName: verifiedBusiness.businessName,
-      appliedDiscountPercent: Number(result.appliedDiscountPercent ?? 10),
-      baseDiscountPercent: Number(result.baseDiscountPercent ?? 10),
+      appliedDiscountPercent: Number(result.appliedDiscountPercent ?? result.baseDiscountPercent ?? 0),
+      baseDiscountPercent: Number(result.baseDiscountPercent ?? result.appliedDiscountPercent ?? 0),
       extraDiscountPercent: Number(result.extraDiscountPercent ?? 0),
       premiumActive: result.premiumActive === true,
     });
@@ -1978,12 +1978,6 @@ const redeemMyBenefit = async () => {
               <p className="text-sm font-extrabold leading-5 text-green-700">
                 {approvedOffer.title}
               </p>
-
-              {approvedOffer.discount && (
-                <p className="mt-0.5 text-xs font-bold text-yellow-600">
-                  {approvedOffer.discount}
-                </p>
-              )}
 
               {typeof approvedOffer.appliedDiscountPercent === "number" && (
                 <p className="mt-1 text-xs font-extrabold text-emerald-700">

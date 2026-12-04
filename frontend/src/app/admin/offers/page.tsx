@@ -28,6 +28,12 @@ interface Offer {
   mobileImage?: string;
   displayPriority?: 1 | 2 | 3 | null;
   googleReviewLink?: string;
+  baseDiscountPercent?: number;
+  extraDiscountPercent?: number;
+  totalDiscountPercent?: number;
+  premiumEnabled?: boolean;
+  premiumUnlockAmount?: number;
+  premiumValidityDays?: number;
 }
 
 interface Category {
@@ -51,6 +57,9 @@ export default function AdminOffers() {
 
   const [editTitle, setEditTitle] = useState("");
   const [editDiscount, setEditDiscount] = useState("");
+  const [editBaseDiscount, setEditBaseDiscount] = useState("10");
+  const [editExtraDiscount, setEditExtraDiscount] = useState("10");
+  const [editPremiumEnabled, setEditPremiumEnabled] = useState(true);
   const [editCategory, setEditCategory] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [editGoogleReviewLink, setEditGoogleReviewLink] = useState("");
@@ -82,6 +91,12 @@ export default function AdminOffers() {
           id: item.id,
           title: raw.title || "",
           discount: raw.discount || "",
+          baseDiscountPercent: Number.isInteger(Number(raw.baseDiscountPercent)) ? Number(raw.baseDiscountPercent) : 10,
+          extraDiscountPercent: Number.isInteger(Number(raw.extraDiscountPercent)) ? Number(raw.extraDiscountPercent) : 10,
+          totalDiscountPercent: Number.isInteger(Number(raw.totalDiscountPercent)) ? Number(raw.totalDiscountPercent) : 20,
+          premiumEnabled: raw.premiumEnabled !== false,
+          premiumUnlockAmount: 39,
+          premiumValidityDays: 30,
           category: raw.category || "",
           businessName: raw.businessName || "",
           status: raw.status || "active",
@@ -134,6 +149,9 @@ export default function AdminOffers() {
     setSelectedOffer(offer);
     setEditTitle("SBC Offer");
     setEditDiscount(offer.discount || "");
+    setEditBaseDiscount(String(offer.baseDiscountPercent ?? 10));
+    setEditExtraDiscount(String(offer.extraDiscountPercent ?? 10));
+    setEditPremiumEnabled(offer.premiumEnabled !== false);
     setEditCategory(offer.category || "");
     setEditDescription(offer.description || "");
     setEditGoogleReviewLink(offer.googleReviewLink || "");
@@ -272,8 +290,20 @@ export default function AdminOffers() {
     if (!selectedOffer) return;
 
     const title = "SBC Offer";
-    const discount = editDiscount.trim();
+    const basePercent = Number(editBaseDiscount);
+    const extraPercent = Number(editExtraDiscount);
+    const totalPercent = basePercent + (editPremiumEnabled ? extraPercent : 0);
+    const discount = `${basePercent}% OFF`;
     const category = editCategory.trim();
+
+    if (
+      !Number.isInteger(basePercent) || basePercent < 0 || basePercent > 100 ||
+      !Number.isInteger(extraPercent) || extraPercent < 0 || extraPercent > 100 ||
+      totalPercent > 100
+    ) {
+      alert("Enter valid discount percentages. Total discount cannot exceed 100%.");
+      return;
+    }
     const description = editDescription.trim();
     const status = editStatus.trim() || "active";
     const displayPriority = editDisplayPriority ? Number(editDisplayPriority) as 1 | 2 | 3 : null;
@@ -326,6 +356,12 @@ export default function AdminOffers() {
       await updateDoc(doc(db, "offers", selectedOffer.id), {
         title,
         discount,
+        baseDiscountPercent: basePercent,
+        extraDiscountPercent: extraPercent,
+        totalDiscountPercent: totalPercent,
+        premiumEnabled: editPremiumEnabled,
+        premiumUnlockAmount: 39,
+        premiumValidityDays: 30,
         category,
         description,
         googleReviewLink: editGoogleReviewLink.trim(),
@@ -340,6 +376,12 @@ export default function AdminOffers() {
         ...selectedOffer,
         title,
         discount,
+        baseDiscountPercent: basePercent,
+        extraDiscountPercent: extraPercent,
+        totalDiscountPercent: totalPercent,
+        premiumEnabled: editPremiumEnabled,
+        premiumUnlockAmount: 39,
+        premiumValidityDays: 30,
         category,
         description,
         googleReviewLink: editGoogleReviewLink.trim(),
@@ -869,14 +911,40 @@ export default function AdminOffers() {
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
                         <label className="mb-2 block text-[10px] font-black uppercase tracking-wider text-slate-500">
-                          Discount
+                          Free Discount (%)
                         </label>
-
-                        <input
-                          value={editDiscount}
-                          onChange={(e) => setEditDiscount(e.target.value)}
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm font-semibold outline-none focus:border-[#d4af37] focus:bg-white focus:ring-4 focus:ring-[#d4af37]/10"
+                        <input type="number" min="0" max="100"
+                          value={editBaseDiscount}
+                          onChange={(e) => setEditBaseDiscount(e.target.value)}
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm font-semibold outline-none focus:border-[#d4af37]"
                         />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-[10px] font-black uppercase tracking-wider text-slate-500">
+                          Premium Extra Discount (%)
+                        </label>
+                        <input type="number" min="0" max="100"
+                          value={editExtraDiscount}
+                          onChange={(e) => setEditExtraDiscount(e.target.value)}
+                          disabled={!editPremiumEnabled}
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm font-semibold outline-none focus:border-[#d4af37] disabled:opacity-50"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="flex items-center gap-3 text-sm font-semibold">
+                          <input type="checkbox" checked={editPremiumEnabled}
+                            onChange={(e) => setEditPremiumEnabled(e.target.checked)}
+                            className="h-4 w-4"
+                          />
+                          Enable Premium Unlock
+                        </label>
+                        <div className="mt-3 rounded-xl bg-[#07111f] p-4 text-white">
+                          <p className="text-sm">Free: {editBaseDiscount || 0}% OFF</p>
+                          <p className="text-sm">
+                            Premium: {editBaseDiscount || 0}% + {editPremiumEnabled ? editExtraDiscount || 0 : 0}% = {Number(editBaseDiscount || 0) + (editPremiumEnabled ? Number(editExtraDiscount || 0) : 0)}% OFF
+                          </p>
+                          <p className="mt-2 text-xs text-slate-300">Unlock price: ₹39 · Validity: 30 days</p>
+                        </div>
                       </div>
 
                       <div>

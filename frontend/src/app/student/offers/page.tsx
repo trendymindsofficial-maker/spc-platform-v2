@@ -24,6 +24,12 @@ interface Offer {
   id: string;
   title?: string;
   discount?: string;
+  baseDiscountPercent?: number;
+  extraDiscountPercent?: number;
+  totalDiscountPercent?: number;
+  premiumEnabled?: boolean;
+  premiumUnlockAmount?: number;
+  premiumValidityDays?: number;
   description?: string;
   category?: string;
   image?: string;
@@ -111,20 +117,16 @@ const seededShuffle = <T,>(
 export default function StudentOffers() {
   const router = useRouter();
 
-  const outletUnlockVerifiedRef = useRef<string | null>(null);
+  const offerUnlockVerifiedRef = useRef<string | null>(null);
 
   const [unlockPaymentMessage, setUnlockPaymentMessage] = useState("");
   const [unlockPaymentStatus, setUnlockPaymentStatus] = useState<"success" | "pending" | "failed" | "">("");
   const [unlockVerifying, setUnlockVerifying] = useState(false);
-  const [outletPremiumStatuses, setOutletPremiumStatuses] = useState<Record<string, {
-    enabled: boolean;
-    baseDiscountPercent: number;
-    extraDiscountPercent: number;
-    totalDiscountPercent: number;
+  const [offerPremiumStatuses, setOfferPremiumStatuses] = useState<Record<string, {
     premiumActive: boolean;
     expiresAt: string | null;
   }>>({});
-  const [unlockingBusinessId, setUnlockingBusinessId] = useState<string | null>(null);
+  const [unlockingOfferId, setUnlockingOfferId] = useState<string | null>(null);
 
   const [offers, setOffers] =
     useState<Offer[]>([]);
@@ -231,8 +233,8 @@ export default function StudentOffers() {
             await Promise.all([
               loadOffers(),
               loadCategories(),
-              loadOutletPremiumStatus().catch((error) =>
-                console.error("Outlet premium status loading error:", error)
+              loadOfferPremiumStatus().catch((error) =>
+                console.error("Offer premium status loading error:", error)
               ),
             ]);
 
@@ -256,24 +258,20 @@ export default function StudentOffers() {
 
   /*
    * ==========================================
-   * OUTLET PREMIUM PAYMENT VERIFICATION
+   * OFFER PREMIUM PAYMENT VERIFICATION
    * ==========================================
    */
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const merchantOrderId = params.get("outletUnlockOrderId");
+    const merchantOrderId = params.get("offerUnlockOrderId");
 
-    if (!merchantOrderId || outletUnlockVerifiedRef.current === merchantOrderId) {
-      return;
-    }
+    if (!merchantOrderId || offerUnlockVerifiedRef.current === merchantOrderId) return;
 
-    outletUnlockVerifiedRef.current = merchantOrderId;
-
+    offerUnlockVerifiedRef.current = merchantOrderId;
     let cancelled = false;
-
     setUnlockVerifying(true);
-    setUnlockPaymentMessage("Verifying your ₹39 outlet Premium payment...");
+    setUnlockPaymentMessage("Verifying your ₹39 offer Premium payment...");
 
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (!user) {
@@ -282,46 +280,31 @@ export default function StudentOffers() {
       }
 
       try {
-        const idToken = await user.getIdToken();
-
-        const response = await apiFetch(
-          "/api/payment/outlet-unlock/verify",
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${idToken}`,
-            },
-            body: JSON.stringify({ merchantOrderId }),
-          }
-        );
-
+        const token = await user.getIdToken();
+        const response = await apiFetch("/api/payment/offer-unlock/verify", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ merchantOrderId }),
+        });
         const result = await response.json().catch(() => ({}));
 
         if (!response.ok || !result?.success) {
-          throw new Error(
-            result?.error || "Payment verification is not complete. Please try again."
-          );
+          throw new Error(result?.error || result?.message || "Payment verification is not complete.");
         }
-
         if (cancelled) return;
 
         setUnlockPaymentStatus("success");
-        setUnlockPaymentMessage(
-          `Payment successful! ${Number(result.totalDiscountPercent || 0)}% discount is now active for this outlet for 30 days.`
-        );
-
+        setUnlockPaymentMessage("Payment successful! Premium discount is active for this offer for 30 days.");
+        await loadOfferPremiumStatus();
         router.replace("/student/offers");
       } catch (error) {
         if (cancelled) return;
-
-        console.error("Outlet Premium payment verification failed:", error);
+        console.error("Offer Premium payment verification failed:", error);
         setUnlockPaymentStatus("failed");
-        setUnlockPaymentMessage(
-          error instanceof Error
-            ? error.message
-            : "Unable to verify payment. Please contact SBC support."
-        );
+        setUnlockPaymentMessage(error instanceof Error ? error.message : "Unable to verify payment.");
       } finally {
         if (!cancelled) setUnlockVerifying(false);
       }
@@ -518,46 +501,33 @@ export default function StudentOffers() {
    * ==========================================
    */
 
-  const loadOutletPremiumStatus = async () => {
+  const loadOfferPremiumStatus = async () => {
     const user = auth.currentUser;
     if (!user) return;
 
     const token = await user.getIdToken();
-    const response = await apiFetch("/api/payment/outlet-unlock/status", {
+    const response = await apiFetch("/api/payment/offer-unlock/status", {
       headers: { Authorization: `Bearer ${token}` },
     });
     const result = await response.json();
 
     if (!response.ok || !result.success) {
-      throw new Error(result.message || result.error || "Unable to load outlet discounts.");
+      throw new Error(result.message || result.error || "Unable to load offer Premium status.");
     }
 
-    const mapped: Record<string, {
-      enabled: boolean;
-      baseDiscountPercent: number;
-      extraDiscountPercent: number;
-      totalDiscountPercent: number;
-      premiumActive: boolean;
-      expiresAt: string | null;
-    }> = {};
-
-    for (const outlet of result.outlets || []) {
-      if (outlet.businessId) {
-        mapped[outlet.businessId] = {
-          enabled: Boolean(outlet.enabled),
-          baseDiscountPercent: Number(outlet.baseDiscountPercent || 0),
-          extraDiscountPercent: Number(outlet.extraDiscountPercent || 0),
-          totalDiscountPercent: Number(outlet.totalDiscountPercent || 0),
-          premiumActive: Boolean(outlet.premiumActive),
-          expiresAt: outlet.expiresAt || null,
+    const mapped: Record<string, { premiumActive: boolean; expiresAt: string | null }> = {};
+    for (const unlock of result.unlocks || []) {
+      if (unlock.offerId) {
+        mapped[unlock.offerId] = {
+          premiumActive: Boolean(unlock.premiumActive),
+          expiresAt: unlock.expiresAt || null,
         };
       }
     }
-
-    setOutletPremiumStatuses(mapped);
+    setOfferPremiumStatuses(mapped);
   };
 
-  const unlockOutletPremium = async (businessId: string) => {
+  const unlockOfferPremium = async (offerId: string) => {
     const user = auth.currentUser;
     if (!user) {
       router.replace("/student/login");
@@ -565,27 +535,26 @@ export default function StudentOffers() {
     }
 
     try {
-      setUnlockingBusinessId(businessId);
+      setUnlockingOfferId(offerId);
       const token = await user.getIdToken();
-      const response = await apiFetch("/api/payment/outlet-unlock/create-order", {
+      const response = await apiFetch("/api/payment/offer-unlock/create-order", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ businessId }),
+        body: JSON.stringify({ offerId }),
       });
       const result = await response.json();
 
       if (!response.ok || !result.success || !result.redirectUrl) {
         throw new Error(result.message || result.error || "Unable to start payment.");
       }
-
       window.location.assign(result.redirectUrl);
     } catch (error) {
-      console.error("Outlet premium unlock error:", error);
+      console.error("Offer Premium unlock error:", error);
       alert(error instanceof Error ? error.message : "Unable to start payment.");
-      setUnlockingBusinessId(null);
+      setUnlockingOfferId(null);
     }
   };
 
@@ -692,6 +661,17 @@ export default function StudentOffers() {
               discount:
                 offerData.discount ||
                 "",
+
+              baseDiscountPercent:
+                Number(offerData.baseDiscountPercent ?? String(offerData.discount || "").match(/\\d+(?:\\.\\d+)?/)?.[0] ?? 0),
+              extraDiscountPercent: Number(offerData.extraDiscountPercent || 0),
+              totalDiscountPercent: Number(
+                offerData.totalDiscountPercent ??
+                (Number(offerData.baseDiscountPercent || 0) + Number(offerData.extraDiscountPercent || 0))
+              ),
+              premiumEnabled: offerData.premiumEnabled === true,
+              premiumUnlockAmount: Number(offerData.premiumUnlockAmount || 39),
+              premiumValidityDays: Number(offerData.premiumValidityDays || 30),
 
               description:
                 offerData.description ||
@@ -2375,12 +2355,11 @@ const closeOfferDetails = () => {
           <div className="space-y-4">
             {filteredOffers.map((offer) => {
               const usedCount = getUsageCount(offer.businessId);
-              const premiumStatus = offer.businessId
-                ? outletPremiumStatuses[offer.businessId]
-                : undefined;
-              const hasPremiumOffer = Boolean(
-                premiumStatus?.enabled && premiumStatus.extraDiscountPercent > 0
-              );
+              const premiumStatus = offerPremiumStatuses[offer.id];
+              const baseDiscount = Number(offer.baseDiscountPercent || 0);
+              const extraDiscount = Number(offer.extraDiscountPercent || 0);
+              const totalDiscount = Number(offer.totalDiscountPercent || baseDiscount + extraDiscount);
+              const hasPremiumOffer = Boolean(offer.premiumEnabled && extraDiscount > 0);
 
               return (
                 <article
@@ -2435,37 +2414,31 @@ const closeOfferDetails = () => {
                             {offer.category || "Other"}
                           </span>
 
-                          {premiumStatus ? (
-                            premiumStatus.baseDiscountPercent > 0 && (
-                              <span className="rounded-full bg-[#fff7dc] px-2 py-1 text-[9px] font-black text-[#9a7100] sm:text-[10px]">
-                                🎁 {premiumStatus.baseDiscountPercent}% OFF
-                              </span>
-                            )
-                          ) : offer.discount ? (
+                          {(baseDiscount > 0 || offer.discount) && (
                             <span className="rounded-full bg-[#fff7dc] px-2 py-1 text-[9px] font-black text-[#9a7100] sm:text-[10px]">
-                              🎁 {offer.discount}
+                              🎁 {baseDiscount > 0 ? `${baseDiscount}% OFF` : offer.discount}
                             </span>
-                          ) : null}
+                          )}
                         </div>
 
                         {hasPremiumOffer && (
                           <div className="mt-2 rounded-xl border border-[#d4af37]/30 bg-[#fffaf0] p-2">
                             {premiumStatus?.premiumActive ? (
                               <p className="text-[10px] font-black text-emerald-700">
-                                ✓ Premium Active · {premiumStatus.totalDiscountPercent}% OFF
+                                ✓ Premium Active · {totalDiscount}% OFF
                               </p>
                             ) : (
                               <>
                                 <p className="text-[10px] font-black text-[#8a680c]">
-                                  Unlock to get extra {premiumStatus?.extraDiscountPercent}% OFF
+                                  Unlock to get extra {extraDiscount}% OFF
                                 </p>
                                 <button
                                   type="button"
-                                  disabled={unlockingBusinessId !== null}
-                                  onClick={() => offer.businessId && unlockOutletPremium(offer.businessId)}
+                                  disabled={unlockingOfferId !== null}
+                                  onClick={() => unlockOfferPremium(offer.id)}
                                   className="mt-2 rounded-lg bg-[#111827] px-3 py-2 text-[10px] font-black text-[#f5d778] disabled:opacity-60"
                                 >
-                                  {unlockingBusinessId === offer.businessId ? "Processing..." : "Unlock ₹39 · 30 Days"}
+                                  {unlockingOfferId === offer.id ? "Processing..." : `Unlock ₹${offer.premiumUnlockAmount || 39} · ${offer.premiumValidityDays || 30} Days`}
                                 </button>
                               </>
                             )}
@@ -2716,48 +2689,39 @@ const closeOfferDetails = () => {
                 </h3>
 
                 {(() => {
-                  const status = detailsOffer.businessId
-                    ? outletPremiumStatuses[detailsOffer.businessId]
-                    : undefined;
-
-                  if (!status) {
-                    return detailsOffer.discount ? (
-                      <p className="mt-2 text-3xl font-black text-[#b18a16]">
-                        {detailsOffer.discount}
-                      </p>
-                    ) : null;
-                  }
+                  const status = offerPremiumStatuses[detailsOffer.id];
+                  const baseDiscount = Number(detailsOffer.baseDiscountPercent || 0);
+                  const extraDiscount = Number(detailsOffer.extraDiscountPercent || 0);
+                  const totalDiscount = Number(detailsOffer.totalDiscountPercent || baseDiscount + extraDiscount);
 
                   return (
                     <div className="mt-3 space-y-3">
-                      {status.baseDiscountPercent > 0 && (
+                      {(baseDiscount > 0 || detailsOffer.discount) && (
                         <p className="text-3xl font-black text-[#b18a16]">
-                          {status.baseDiscountPercent}% OFF
+                          {baseDiscount > 0 ? `${baseDiscount}% OFF` : detailsOffer.discount}
                         </p>
                       )}
-                      {status.enabled && status.extraDiscountPercent > 0 && (
+                      {detailsOffer.premiumEnabled && extraDiscount > 0 && (
                         <div className="rounded-2xl border border-[#d4af37]/30 bg-[#fffaf0] p-4">
-                          {status.premiumActive ? (
+                          {status?.premiumActive ? (
                             <p className="font-black text-emerald-700">
-                              ✓ Premium Active · {status.totalDiscountPercent}% OFF
+                              ✓ Premium Active · {totalDiscount}% OFF
                             </p>
                           ) : (
                             <>
                               <p className="font-black text-[#8a680c]">
-                                Unlock to get extra {status.extraDiscountPercent}% OFF
+                                Unlock to get extra {extraDiscount}% OFF
                               </p>
                               <p className="mt-1 text-xs text-slate-600">
-                                Premium discount valid for 30 days after payment.
+                                Premium discount valid for {detailsOffer.premiumValidityDays || 30} days after payment.
                               </p>
                               <button
                                 type="button"
-                                disabled={unlockingBusinessId !== null}
-                                onClick={() => detailsOffer.businessId && unlockOutletPremium(detailsOffer.businessId)}
+                                disabled={unlockingOfferId !== null}
+                                onClick={() => unlockOfferPremium(detailsOffer.id)}
                                 className="mt-3 w-full rounded-xl bg-[#111827] px-4 py-3 font-black text-[#f5d778] disabled:opacity-60"
                               >
-                                {unlockingBusinessId === detailsOffer.businessId
-                                  ? "Processing..."
-                                  : "Unlock Premium · ₹39"}
+                                {unlockingOfferId === detailsOffer.id ? "Processing..." : `Unlock Premium · ₹${detailsOffer.premiumUnlockAmount || 39}`}
                               </button>
                             </>
                           )}

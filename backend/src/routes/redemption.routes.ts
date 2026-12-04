@@ -5,7 +5,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { MAX_REDEMPTIONS_PER_BUSINESS } from "../config/constants";
 import { toDate } from "../lib/dates";
 import { getDb } from "../lib/firebase-admin";
-import { getOutletDiscount } from "../lib/outletDiscount";
+import { getOfferDiscount } from "../lib/offerDiscount";
 import { ApiError, asyncHandler, badRequest, notFound, readString } from "../lib/http";
 import { currentUser, requireUser } from "../middleware/auth";
 
@@ -262,9 +262,10 @@ redemptionRouter.post(
 
       const usageNumber = currentCount + 1;
       // Validate the outlet's Premium unlock server-side in this transaction.
-      const outletDiscount = await getOutletDiscount(
+      const offerDiscountResult = await getOfferDiscount(
         transaction,
         uid,
+        offerId,
         businessId
       );
 
@@ -313,10 +314,10 @@ redemptionRouter.post(
         offerId,
         offerTitle: finalOfferTitle,
         discount: finalDiscount,
-        appliedDiscountPercent: outletDiscount.totalDiscountPercent,
-        baseDiscountPercent: outletDiscount.baseDiscountPercent,
-        extraDiscountPercent: outletDiscount.extraDiscountPercent,
-        premiumActive: outletDiscount.premiumActive,
+        appliedDiscountPercent: offerDiscountResult.totalDiscountPercent,
+        baseDiscountPercent: offerDiscountResult.baseDiscountPercent,
+        extraDiscountPercent: offerDiscountResult.extraDiscountPercent,
+        premiumActive: offerDiscountResult.premiumActive,
         requestId: requestRef.id,
         usageNumber,
         redeemedAt: timestamp,
@@ -345,10 +346,10 @@ redemptionRouter.post(
         offerId,
         offerTitle: finalOfferTitle,
         offerDiscount: finalDiscount,
-        appliedDiscountPercent: outletDiscount.totalDiscountPercent,
-        baseDiscountPercent: outletDiscount.baseDiscountPercent,
-        extraDiscountPercent: outletDiscount.extraDiscountPercent,
-        premiumActive: outletDiscount.premiumActive,
+        appliedDiscountPercent: offerDiscountResult.totalDiscountPercent,
+        baseDiscountPercent: offerDiscountResult.baseDiscountPercent,
+        extraDiscountPercent: offerDiscountResult.extraDiscountPercent,
+        premiumActive: offerDiscountResult.premiumActive,
         status: "approved",
         createdAt: timestamp,
         approvedAt: timestamp,
@@ -361,10 +362,10 @@ redemptionRouter.post(
       return {
         redemptionId: redemptionRef.id,
         usageNumber,
-        appliedDiscountPercent: outletDiscount.totalDiscountPercent,
-        baseDiscountPercent: outletDiscount.baseDiscountPercent,
-        extraDiscountPercent: outletDiscount.extraDiscountPercent,
-        premiumActive: outletDiscount.premiumActive,
+        appliedDiscountPercent: offerDiscountResult.totalDiscountPercent,
+        baseDiscountPercent: offerDiscountResult.baseDiscountPercent,
+        extraDiscountPercent: offerDiscountResult.extraDiscountPercent,
+        premiumActive: offerDiscountResult.premiumActive,
       };
     });
 

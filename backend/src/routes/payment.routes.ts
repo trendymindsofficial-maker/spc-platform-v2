@@ -27,6 +27,7 @@ import {
 } from "../lib/http";
 import { grantMembership } from "../lib/membership";
 import { grantOutletUnlock } from "../lib/outletUnlock";
+import { grantOfferUnlock } from "../lib/offerUnlock";
 import { getPhonePeClient } from "../lib/phonepe";
 import { currentUser, requireUser } from "../middleware/auth";
 
@@ -186,6 +187,40 @@ paymentRouter.get(
       success: true,
       outlets: outlets.filter(Boolean),
     });
+  })
+);
+
+
+paymentRouter.get(
+  "/offer-unlock/status",
+  requireUser,
+  asyncHandler(async (req, res) => {
+    const uid = currentUser(req).uid;
+    const snap = await getDb()
+      .collection("studentOfferUnlocks")
+      .where("uid", "==", uid)
+      .get();
+
+    const unlocks = snap.docs.map((doc) => {
+      const data = doc.data();
+      const expiry = toDate(data.expiresAt);
+      const active =
+        data.status === "active" &&
+        !!expiry &&
+        expiry.getTime() > Date.now();
+
+      return {
+        offerId: String(data.offerId || ""),
+        businessId: String(data.businessId || ""),
+        premiumActive: active,
+        baseDiscountPercent: Number(data.baseDiscountPercent || 0),
+        extraDiscountPercent: Number(data.extraDiscountPercent || 0),
+        totalDiscountPercent: Number(data.totalDiscountPercent || 0),
+        expiresAt: active ? expiry!.toISOString() : null,
+      };
+    });
+
+    res.json({ success: true, unlocks });
   })
 );
 
@@ -432,6 +467,184 @@ paymentRouter.post(
   })
 );
 
+
+paymentRouter.post(
+  "/offer-unlock/create-order",
+  requireUser,
+  asyncHandler(async (req, res) => {
+    const uid = currentUser(req).uid;
+    const offerId = readString(req.body?.offerId);
+
+    if (!offerId) throw badRequest("Offer is required.");
+
+    const db = getDb();
+    const studentRef = db.collection("students").doc(uid);
+    const offerRef = db.collection("offers").doc(offerId);
+    const [studentSnap, offerSnap] = await Promise.all([
+      studentRef.get(),
+      offerRef.get(),
+    ]);
+
+    if (!studentSnap.exists) throw notFound("Student account was not found.");
+    if (!offerSnap.exists) throw notFound("Offer was not found.");
+
+    const student = studentSnap.data() || {};
+    const offer = offerSnap.data() || {};
+    const businessId = String(offer.businessId || "");
+
+    if (
+      String(offer.status || "").toLowerCase() !== "active" ||
+      !businessId
+    ) {
+      throw badRequest("This offer is not available.");
+    }
+
+    const businessSnap = await db.collection("businesses").doc(businessId).get();
+    if (!businessSnap.exists) throw notFound("Business outlet was not found.");
+
+    const business = businessSnap.data() || {};
+    if (String(business.status || "").toLowerCase() !== "approved") {
+      throw badRequest("Premium unlock is available only for approved outlets.");
+    }
+
+    const isVerifiedFreeLifetime =
+      student.registrationType === "free_lifetime" &&
+      student.membershipType === "free_lifetime" &&
+      student.membershipPlan === "lifetime_free" &&
+      student.status === "active" &&
+      student.membershipStatus === "active" &&
+      student.paymentStatus === "free" &&
+      student.membershipActivationSource === "server_verified_registration" &&
+      Boolean(student.freeMembershipActivatedAt) &&
+      Boolean(String(student.membershipCycleId || "").trim());
+
+    const membershipExpiry = toDate(student.membershipExpiryDate);
+    const isActivePaidMembership =
+      student.status === "active" &&
+      student.membershipStatus === "active" &&
+      student.paymentStatus === "paid" &&
+      Boolean(String(student.membershipCycleId || "").trim()) &&
+      Boolean(membershipExpiry) &&
+      membershipExpiry!.getTime() > Date.now();
+
+    if (!isVerifiedFreeLifetime && !isActivePaidMembership) {
+      throw new ApiError(
+        403,
+        "An active SBC membership is required to unlock this offer.",
+        "MEMBERSHIP_EXPIRED"
+      );
+    }
+
+    const legacyMatch = String(offer.discount || "").match(/(\d+(?:\.\d+)?)\s*%/);
+    const baseDiscountPercent = Number(
+      offer.baseDiscountPercent ?? legacyMatch?.[1] ?? 0
+    );
+    const extraDiscountPercent = Number(offer.extraDiscountPercent ?? 0);
+    const totalDiscountPercent = baseDiscountPercent + extraDiscountPercent;
+
+    if (
+      offer.premiumEnabled !== true ||
+      !Number.isInteger(baseDiscountPercent) ||
+      !Number.isInteger(extraDiscountPercent) ||
+      baseDiscountPercent < 0 ||
+      extraDiscountPercent <= 0 ||
+      totalDiscountPercent > 100
+    ) {
+      throw badRequest("Premium unlock is not available for this offer.");
+    }
+
+    const existingUnlock = await db
+      .collection("studentOfferUnlocks")
+      .doc(`${uid}_${offerId}`)
+      .get();
+    const existingExpiry = existingUnlock.exists
+      ? toDate(existingUnlock.data()?.expiresAt)
+      : null;
+
+    if (
+      existingUnlock.exists &&
+      existingUnlock.data()?.status === "active" &&
+      existingExpiry &&
+      existingExpiry.getTime() > Date.now()
+    ) {
+      throw badRequest("Premium is already active for this offer.");
+    }
+
+    const merchantOrderId = `SBCO${Date.now()}${crypto
+      .randomBytes(8)
+      .toString("hex")}`;
+
+    const returnUrl = new URL("/student/offers", APP_PUBLIC_URL);
+    returnUrl.searchParams.set("offerUnlockOrderId", merchantOrderId);
+    returnUrl.searchParams.set("offerId", offerId);
+
+    const orderRef = db.collection("offerUnlockOrders").doc(merchantOrderId);
+
+    await orderRef.set({
+      uid,
+      offerId,
+      businessId,
+      merchantOrderId,
+      amount: OUTLET_UNLOCK_AMOUNT,
+      amountPaise: OUTLET_UNLOCK_AMOUNT_PAISE,
+      currency: "INR",
+      purpose: "offer_unlock",
+      baseDiscountPercent,
+      extraDiscountPercent,
+      totalDiscountPercent,
+      validityDays: OUTLET_UNLOCK_VALIDITY_DAYS,
+      status: "initiated",
+      provider: "PhonePe",
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    try {
+      const payRequest = (
+        await import("@phonepe-pg/pg-sdk-node")
+      ).StandardCheckoutPayRequest.builder()
+        .merchantOrderId(merchantOrderId)
+        .amount(OUTLET_UNLOCK_AMOUNT_PAISE)
+        .redirectUrl(returnUrl.toString())
+        .message("SBC Premium offer unlock")
+        .expireAfter(900)
+        .build();
+
+      const phonePeResponse = await getPhonePeClient().pay(payRequest);
+      if (!phonePeResponse.redirectUrl) {
+        throw new Error("PhonePe did not return a checkout URL.");
+      }
+
+      await orderRef.set(
+        {
+          status: "pending",
+          phonepeOrderId: phonePeResponse.orderId,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      res.json({
+        success: true,
+        merchantOrderId,
+        offerId,
+        amount: OUTLET_UNLOCK_AMOUNT,
+        currency: "INR",
+        redirectUrl: phonePeResponse.redirectUrl,
+      });
+    } catch (error) {
+      await orderRef.set(
+        {
+          status: "initiation_failed",
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      throw error;
+    }
+  })
+);
+
 paymentRouter.post(
   "/verify",
   requireUser,
@@ -523,6 +736,117 @@ paymentRouter.post(
 );
 
 
+
+
+paymentRouter.post(
+  "/offer-unlock/verify",
+  requireUser,
+  asyncHandler(async (req, res) => {
+    const uid = currentUser(req).uid;
+    const merchantOrderId = readString(req.body?.merchantOrderId);
+
+    if (!merchantOrderId || !/^SBCO[A-Za-z0-9]+$/.test(merchantOrderId)) {
+      throw badRequest("Invalid offer unlock order reference.");
+    }
+
+    const db = getDb();
+    const orderRef = db.collection("offerUnlockOrders").doc(merchantOrderId);
+    const orderSnap = await orderRef.get();
+
+    if (!orderSnap.exists) throw notFound("Offer unlock order was not found.");
+
+    const order = orderSnap.data() || {};
+    if (String(order.uid || "") !== uid) {
+      throw new ApiError(403, "This payment order does not belong to your account.");
+    }
+
+    const base = Number(order.baseDiscountPercent);
+    const extra = Number(order.extraDiscountPercent);
+    const total = Number(order.totalDiscountPercent);
+
+    if (
+      String(order.merchantOrderId || "") !== merchantOrderId ||
+      String(order.provider || "").toLowerCase() !== "phonepe" ||
+      String(order.purpose || "") !== "offer_unlock" ||
+      Number(order.amountPaise) !== OUTLET_UNLOCK_AMOUNT_PAISE ||
+      String(order.currency || "").toUpperCase() !== "INR" ||
+      Number(order.validityDays) !== OUTLET_UNLOCK_VALIDITY_DAYS ||
+      !Number.isInteger(base) ||
+      !Number.isInteger(extra) ||
+      base < 0 ||
+      extra <= 0 ||
+      total !== base + extra ||
+      total > 100
+    ) {
+      throw new ApiError(409, "Offer unlock order details do not match.");
+    }
+
+    const phonePeStatus = await getPhonePeClient().getOrderStatus(
+      merchantOrderId,
+      true
+    );
+
+    if (
+      phonePeStatus.merchantOrderId &&
+      phonePeStatus.merchantOrderId !== merchantOrderId
+    ) {
+      throw new ApiError(409, "PhonePe status merchant order mismatch.");
+    }
+
+    const state = String(phonePeStatus.state || "").toUpperCase();
+    if (state !== "COMPLETED") {
+      res.status(200).json({
+        success: false,
+        verified: false,
+        pending: state !== "FAILED" && state !== "DECLINED",
+        message: "Offer unlock payment is not confirmed yet.",
+      });
+      return;
+    }
+
+    if (Number(phonePeStatus.amount) !== OUTLET_UNLOCK_AMOUNT_PAISE) {
+      throw new ApiError(409, "PhonePe payment amount does not match ₹39.");
+    }
+
+    const providerOrderId = String(phonePeStatus.orderId || "").trim();
+    if (
+      !providerOrderId ||
+      (order.phonepeOrderId &&
+        String(order.phonepeOrderId) !== providerOrderId)
+    ) {
+      throw new ApiError(409, "PhonePe provider order ID mismatch.");
+    }
+
+    const paymentId = getUniqueCompletedPhonePeTransaction(
+      phonePeStatus.paymentDetails,
+      OUTLET_UNLOCK_AMOUNT_PAISE
+    );
+
+    const result = await grantOfferUnlock({
+      uid,
+      offerId: String(order.offerId || ""),
+      businessId: String(order.businessId || ""),
+      paymentId,
+      orderId: merchantOrderId,
+      providerOrderId,
+      amount: OUTLET_UNLOCK_AMOUNT,
+      currency: "INR",
+      baseDiscountPercent: base,
+      extraDiscountPercent: extra,
+      totalDiscountPercent: total,
+    });
+
+    res.json({
+      success: true,
+      verified: true,
+      alreadyProcessed: result.alreadyProcessed,
+      merchantOrderId,
+      offerId: String(order.offerId || ""),
+      activatedAt: result.activatedAt,
+      expiresAt: result.expiresAt,
+    });
+  })
+);
 
 paymentRouter.post(
   "/outlet-unlock/verify",
@@ -697,7 +1021,7 @@ paymentRouter.post(
       if (!callbackProviderOrderId) {
         throw badRequest("PhonePe callback does not contain an order reference.");
       }
-      const [membershipMatches, unlockMatches] = await Promise.all([
+      const [membershipMatches, unlockMatches, offerMatches] = await Promise.all([
         db.collection("phonepeOrders")
           .where("phonepeOrderId", "==", callbackProviderOrderId)
           .limit(2)
@@ -706,11 +1030,16 @@ paymentRouter.post(
           .where("phonepeOrderId", "==", callbackProviderOrderId)
           .limit(2)
           .get(),
+        db.collection("offerUnlockOrders")
+          .where("phonepeOrderId", "==", callbackProviderOrderId)
+          .limit(2)
+          .get(),
       ]);
 
       const allMatches = [
         ...membershipMatches.docs,
         ...unlockMatches.docs,
+        ...offerMatches.docs,
       ];
 
       if (allMatches.length !== 1) {
@@ -720,6 +1049,114 @@ paymentRouter.post(
     }
 
     // ₹39 outlet unlock orders use a separate collection and activation flow.
+
+    if (merchantOrderId.startsWith("SBCO")) {
+      const offerOrderRef = db.collection("offerUnlockOrders").doc(merchantOrderId);
+      const offerOrderSnap = await offerOrderRef.get();
+
+      if (!offerOrderSnap.exists) {
+        throw notFound("PhonePe offer unlock order was not found.");
+      }
+
+      const offerOrder = offerOrderSnap.data() || {};
+      const uid = String(offerOrder.uid || "");
+      const offerId = String(offerOrder.offerId || "");
+      const businessId = String(offerOrder.businessId || "");
+      const base = Number(offerOrder.baseDiscountPercent);
+      const extra = Number(offerOrder.extraDiscountPercent);
+      const total = Number(offerOrder.totalDiscountPercent);
+
+      if (
+        !uid ||
+        !offerId ||
+        !businessId ||
+        String(offerOrder.merchantOrderId || "") !== merchantOrderId ||
+        String(offerOrder.provider || "").toLowerCase() !== "phonepe" ||
+        String(offerOrder.purpose || "") !== "offer_unlock"
+      ) {
+        throw new ApiError(409, "PhonePe offer unlock order identity conflict.");
+      }
+
+      if (
+        Number(offerOrder.amountPaise) !== OUTLET_UNLOCK_AMOUNT_PAISE ||
+        String(offerOrder.currency || "").toUpperCase() !== "INR" ||
+        Number(offerOrder.validityDays) !== OUTLET_UNLOCK_VALIDITY_DAYS ||
+        !Number.isInteger(base) ||
+        !Number.isInteger(extra) ||
+        base < 0 ||
+        extra <= 0 ||
+        total !== base + extra ||
+        total > 100
+      ) {
+        throw badRequest("Invalid SBC offer unlock order amount or settings.");
+      }
+
+      if (
+        callbackProviderOrderId &&
+        String(offerOrder.phonepeOrderId || "") !== callbackProviderOrderId
+      ) {
+        throw new ApiError(409, "PhonePe offer unlock provider order mapping conflict.");
+      }
+
+      const offerPhonePeStatus = await getPhonePeClient().getOrderStatus(
+        merchantOrderId,
+        true
+      );
+
+      if (
+        offerPhonePeStatus.merchantOrderId &&
+        offerPhonePeStatus.merchantOrderId !== merchantOrderId
+      ) {
+        throw new ApiError(409, "PhonePe status merchant order mismatch.");
+      }
+
+      if (
+        String(offerPhonePeStatus.state || "").toUpperCase() !== "COMPLETED" ||
+        Number(offerPhonePeStatus.amount) !== OUTLET_UNLOCK_AMOUNT_PAISE
+      ) {
+        res.status(200).json({ success: true, pending: true });
+        return;
+      }
+
+      const providerOrderId = String(offerPhonePeStatus.orderId || "").trim();
+      if (
+        !providerOrderId ||
+        (callbackProviderOrderId && providerOrderId !== callbackProviderOrderId) ||
+        (offerOrder.phonepeOrderId &&
+          String(offerOrder.phonepeOrderId) !== providerOrderId)
+      ) {
+        throw new ApiError(409, "PhonePe offer unlock provider order ID mismatch.");
+      }
+
+      const paymentId = getUniqueCompletedPhonePeTransaction(
+        offerPhonePeStatus.paymentDetails,
+        OUTLET_UNLOCK_AMOUNT_PAISE
+      );
+
+      const result = await grantOfferUnlock({
+        uid,
+        offerId,
+        businessId,
+        paymentId,
+        orderId: merchantOrderId,
+        providerOrderId,
+        amount: OUTLET_UNLOCK_AMOUNT,
+        currency: "INR",
+        baseDiscountPercent: base,
+        extraDiscountPercent: extra,
+        totalDiscountPercent: total,
+      });
+
+      res.status(200).json({
+        success: true,
+        verified: true,
+        merchantOrderId,
+        offerId,
+        alreadyProcessed: result.alreadyProcessed,
+      });
+      return;
+    }
+
     if (merchantOrderId.startsWith("SBCU")) {
       const unlockOrderRef = db.collection("outletUnlockOrders").doc(merchantOrderId);
       const unlockOrderSnap = await unlockOrderRef.get();

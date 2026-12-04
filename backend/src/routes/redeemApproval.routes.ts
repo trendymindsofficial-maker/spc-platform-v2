@@ -2,7 +2,7 @@ import { Router } from "express";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 
 import { getDb } from "../lib/firebase-admin";
-import { getOutletDiscount } from "../lib/outletDiscount";
+import { getOfferDiscount } from "../lib/offerDiscount";
 import { toDate } from "../lib/dates";
 import {
   asyncHandler,
@@ -584,9 +584,10 @@ redeemApprovalRouter.post(
       }
 
       // Revalidate Premium unlock at approval time using server-side records.
-      const outletDiscount = await getOutletDiscount(
+      const offerDiscountResult = await getOfferDiscount(
         transaction,
         studentAuthUid,
+        offerId,
         businessId
       );
 
@@ -637,10 +638,10 @@ redeemApprovalRouter.post(
           request.offerDiscount ||
           offer.discount ||
           "",
-        appliedDiscountPercent: outletDiscount.totalDiscountPercent,
-        baseDiscountPercent: outletDiscount.baseDiscountPercent,
-        extraDiscountPercent: outletDiscount.extraDiscountPercent,
-        premiumActive: outletDiscount.premiumActive,
+        appliedDiscountPercent: offerDiscountResult.totalDiscountPercent,
+        baseDiscountPercent: offerDiscountResult.baseDiscountPercent,
+        extraDiscountPercent: offerDiscountResult.extraDiscountPercent,
+        premiumActive: offerDiscountResult.premiumActive,
         requestId,
         usageNumber,
         redeemedAt: now,
@@ -654,19 +655,19 @@ redeemApprovalRouter.post(
         updatedAt: now,
         redemptionId: redemptionRef.id,
         usageCount: usageNumber,
-        appliedDiscountPercent: outletDiscount.totalDiscountPercent,
-        baseDiscountPercent: outletDiscount.baseDiscountPercent,
-        extraDiscountPercent: outletDiscount.extraDiscountPercent,
-        premiumActive: outletDiscount.premiumActive,
+        appliedDiscountPercent: offerDiscountResult.totalDiscountPercent,
+        baseDiscountPercent: offerDiscountResult.baseDiscountPercent,
+        extraDiscountPercent: offerDiscountResult.extraDiscountPercent,
+        premiumActive: offerDiscountResult.premiumActive,
       });
 
       return {
         redemptionId: redemptionRef.id,
         usageNumber,
-        appliedDiscountPercent: outletDiscount.totalDiscountPercent,
-        baseDiscountPercent: outletDiscount.baseDiscountPercent,
-        extraDiscountPercent: outletDiscount.extraDiscountPercent,
-        premiumActive: outletDiscount.premiumActive,
+        appliedDiscountPercent: offerDiscountResult.totalDiscountPercent,
+        baseDiscountPercent: offerDiscountResult.baseDiscountPercent,
+        extraDiscountPercent: offerDiscountResult.extraDiscountPercent,
+        premiumActive: offerDiscountResult.premiumActive,
       };
     });
 

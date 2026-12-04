@@ -38,6 +38,9 @@ export default function AdminAddOffer() {
   const [businessId, setBusinessId] = useState("");
   const [title] = useState("SBC Offer");
   const [discount, setDiscount] = useState("");
+  const [baseDiscountPercent, setBaseDiscountPercent] = useState("10");
+  const [extraDiscountPercent, setExtraDiscountPercent] = useState("10");
+  const [premiumEnabled, setPremiumEnabled] = useState(true);
   const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
   const [googleReviewLink, setGoogleReviewLink] = useState("");
@@ -224,8 +227,20 @@ export default function AdminAddOffer() {
       return;
     }
 
+    const basePercent = Number(baseDiscountPercent);
+    const extraPercent = Number(extraDiscountPercent);
+
+    if (
+      !Number.isInteger(basePercent) || basePercent < 0 || basePercent > 100 ||
+      !Number.isInteger(extraPercent) || extraPercent < 0 || extraPercent > 100 ||
+      basePercent + (premiumEnabled ? extraPercent : 0) > 100
+    ) {
+      alert("Enter valid discount percentages. Total discount cannot exceed 100%.");
+      return;
+    }
+
     if (!discount.trim()) {
-      alert("Please enter the discount.");
+      alert("Please enter the discount label.");
       return;
     }
 
@@ -315,7 +330,13 @@ export default function AdminAddOffer() {
 
       await addDoc(collection(db, "offers"), {
         title: title.trim(),
-        discount: discount.trim(),
+        discount: `${basePercent}% OFF`,
+        baseDiscountPercent: basePercent,
+        extraDiscountPercent: extraPercent,
+        totalDiscountPercent: basePercent + (premiumEnabled ? extraPercent : 0),
+        premiumEnabled,
+        premiumUnlockAmount: 39,
+        premiumValidityDays: 30,
         category,
         description: description.trim(),
         image,
@@ -447,19 +468,60 @@ export default function AdminAddOffer() {
                   />
                 </div>
 
-                {/* DISCOUNT */}
-                <div>
-                  <label className="mb-2 block text-[10px] font-black uppercase tracking-wider text-slate-500">
-                    Discount
-                  </label>
+                {/* OFFER-WISE DISCOUNT */}
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-2 block text-[10px] font-black uppercase tracking-wider text-slate-500">
+                      Free Discount (%)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={baseDiscountPercent}
+                      onChange={(e) => {
+                        setBaseDiscountPercent(e.target.value);
+                        setDiscount(`${e.target.value}% OFF`);
+                      }}
+                      className="w-full rounded-xl border border-slate-200 bg-[#fbfaf6] px-4 py-3.5 text-sm font-semibold outline-none focus:border-[#d4af37]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-2 block text-[10px] font-black uppercase tracking-wider text-slate-500">
+                      Premium Extra Discount (%)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={extraDiscountPercent}
+                      onChange={(e) => setExtraDiscountPercent(e.target.value)}
+                      disabled={!premiumEnabled}
+                      className="w-full rounded-xl border border-slate-200 bg-[#fbfaf6] px-4 py-3.5 text-sm font-semibold outline-none focus:border-[#d4af37] disabled:opacity-50"
+                    />
+                  </div>
+                </div>
 
+                <label className="flex items-center gap-3 text-sm font-semibold">
                   <input
-                    type="text"
-                    value={discount}
-                    onChange={(e) => setDiscount(e.target.value)}
-                    placeholder="Example: 20% OFF"
-                    className="w-full rounded-xl border border-slate-200 bg-[#fbfaf6] px-4 py-3.5 text-sm font-semibold text-[#07111f] outline-none placeholder:text-slate-400 focus:border-[#d4af37] focus:bg-white focus:ring-4 focus:ring-[#d4af37]/10"
+                    type="checkbox"
+                    checked={premiumEnabled}
+                    onChange={(e) => setPremiumEnabled(e.target.checked)}
+                    className="h-4 w-4"
                   />
+                  Enable Premium Unlock
+                </label>
+
+                <div className="rounded-xl bg-[#07111f] p-4 text-white">
+                  <p className="text-sm">
+                    Free: {baseDiscountPercent || 0}% OFF
+                  </p>
+                  <p className="text-sm">
+                    Premium: {baseDiscountPercent || 0}% + {premiumEnabled ? extraDiscountPercent || 0 : 0}% = {Number(baseDiscountPercent || 0) + (premiumEnabled ? Number(extraDiscountPercent || 0) : 0)}% OFF
+                  </p>
+                  <p className="mt-2 text-xs text-slate-300">
+                    Unlock price: ₹39 · Validity: 30 days
+                  </p>
                 </div>
 
                 {/* CATEGORY */}
