@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { auth, db } from "@/lib/firebase";
@@ -111,6 +111,12 @@ const seededShuffle = <T,>(
 export default function StudentOffers() {
   const router = useRouter();
 
+  const outletUnlockVerifiedRef = useRef<string | null>(null);
+
+  const [unlockPaymentMessage, setUnlockPaymentMessage] = useState("");
+  const [unlockPaymentStatus, setUnlockPaymentStatus] = useState<"success" | "pending" | "failed" | "">("");
+  const [unlockVerifying, setUnlockVerifying] = useState(false);
+
   const [offers, setOffers] =
     useState<Offer[]>([]);
 
@@ -144,12 +150,6 @@ export default function StudentOffers() {
 
   const [approvedOffer, setApprovedOffer] =
     useState<Offer | null>(null);
-
-  const [approvedPoints, setApprovedPoints] =
-    useState(0);
-
-  const [approvedTotalPoints, setApprovedTotalPoints] =
-    useState(0);
 
   const [rejectedOffer, setRejectedOffer] =
     useState<Offer | null>(null);
@@ -244,6 +244,85 @@ export default function StudentOffers() {
 
   /*
    * ==========================================
+   * OUTLET PREMIUM PAYMENT VERIFICATION
+   * ==========================================
+   */
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const merchantOrderId = params.get("outletUnlockOrderId");
+
+    if (!merchantOrderId || outletUnlockVerifiedRef.current === merchantOrderId) {
+      return;
+    }
+
+    outletUnlockVerifiedRef.current = merchantOrderId;
+
+    let cancelled = false;
+
+    setUnlockVerifying(true);
+    setUnlockPaymentMessage("Verifying your ₹39 outlet Premium payment...");
+
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        router.replace("/student/login");
+        return;
+      }
+
+      try {
+        const idToken = await user.getIdToken();
+
+        const response = await apiFetch(
+          "/api/payment/outlet-unlock/verify",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({ merchantOrderId }),
+          }
+        );
+
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok || !result?.success) {
+          throw new Error(
+            result?.error || "Payment verification is not complete. Please try again."
+          );
+        }
+
+        if (cancelled) return;
+
+        setUnlockPaymentStatus("success");
+        setUnlockPaymentMessage(
+          `Payment successful! ${Number(result.totalDiscountPercent || 0)}% discount is now active for this outlet for 30 days.`
+        );
+
+        router.replace("/student/offers");
+      } catch (error) {
+        if (cancelled) return;
+
+        console.error("Outlet Premium payment verification failed:", error);
+        setUnlockPaymentStatus("failed");
+        setUnlockPaymentMessage(
+          error instanceof Error
+            ? error.message
+            : "Unable to verify payment. Please contact SBC support."
+        );
+      } finally {
+        if (!cancelled) setUnlockVerifying(false);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [router]);
+
+  /*
+   * ==========================================
    * REAL-TIME REDEMPTION STATUS
    * ==========================================
    *
@@ -332,14 +411,6 @@ export default function StudentOffers() {
 
             setApprovedOffer(
               approvedOfferData
-            );
-
-            setApprovedPoints(
-              Number(data.pointsAwarded || 0)
-            );
-
-            setApprovedTotalPoints(
-              Number(data.totalPoints || 0)
             );
 
             setPendingOffer(
@@ -1876,8 +1947,6 @@ const closeOfferDetails = () => {
               offerDiscount: selectedOffer.discount || "",
               requestedAt: new Date().toISOString(),
               status: String(result.status || "pending"),
-              pointsAwarded: Number(result.pointsAwarded || 0),
-              totalPoints: Number(result.totalPoints || 0),
               redemptionId: String(result.redemptionId || ""),
             };
             const safeExisting = Array.isArray(existingCoupons) ? existingCoupons : [];
@@ -1965,10 +2034,6 @@ const closeOfferDetails = () => {
       setApprovedOffer(
         null
       );
-
-      setApprovedPoints(0);
-
-      setApprovedTotalPoints(0);
 
     };
 
@@ -2125,6 +2190,31 @@ const closeOfferDetails = () => {
             </div>
           </div>
         </header>
+
+        {(unlockVerifying || unlockPaymentMessage) && (
+          <div
+            role="status"
+            className={`mb-6 rounded-2xl border p-4 font-semibold ${
+              unlockPaymentStatus === "success"
+                ? "border-green-300 bg-green-50 text-green-800"
+                : unlockPaymentStatus === "failed"
+                ? "border-red-300 bg-red-50 text-red-800"
+                : "border-amber-300 bg-amber-50 text-amber-800"
+            }`}
+          >
+            <p>{unlockPaymentMessage}</p>
+
+            {unlockPaymentStatus === "failed" && (
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="mt-3 rounded-lg bg-slate-900 px-4 py-2 text-sm font-bold text-white"
+              >
+                Retry Verification
+              </button>
+            )}
+          </div>
+        )}
 
         <div>
           <div className="mb-8">
@@ -2451,29 +2541,17 @@ const closeOfferDetails = () => {
       </p>
 
       <p className="mt-3 text-sm leading-6 text-slate-600">
-        Renew your SBC Membership to continue enjoying
-        student benefits.
+        You have used all 6 available redemptions at this business.
+        You can continue exploring offers from other SBC partner businesses.
       </p>
 
-      {/* RENEW BUTTON */}
+      {/* EXPLORE OTHER OFFERS */}
       <button
         type="button"
-        onClick={() => {
-          window.location.href = "/student/renew";
-        }}
-        className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[#bd912e] px-4 py-4 text-sm font-black text-white transition hover:bg-[#a87d22]"
+        onClick={closeOfferDetails}
+        className="mt-6 w-full rounded-xl bg-[#bd912e] px-4 py-4 text-sm font-black text-white transition hover:bg-[#a87d22]"
       >
-        <span>↻</span>
-        Renew SBC Membership
-      </button>
-
-      {/* MAYBE LATER */}
-      <button
-        type="button"
-        onClick={() => setShowLimitPopup(false)}
-        className="mt-3 w-full rounded-xl py-3 text-sm font-bold text-slate-500 transition hover:bg-slate-50"
-      >
-        Maybe later
+        Explore Other Offers
       </button>
     </div>
   </div>

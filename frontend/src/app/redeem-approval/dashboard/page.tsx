@@ -35,7 +35,6 @@ type Redemption = {
   studentCardNumber: string;
   offerTitle: string;
   discount: string;
-  pointsAwarded: number;
   status: string;
   redeemedAt: string | null;
 };
@@ -596,7 +595,6 @@ export default function RedeemApprovalDashboard() {
                           <th className="px-5 py-4">Business</th>
                           <th className="px-5 py-4">Student</th>
                           <th className="px-5 py-4">Offer</th>
-                          <th className="px-5 py-4">Points</th>
                           <th className="px-5 py-4">Redeemed Date &amp; Time</th>
                           <th className="px-5 py-4">Status</th>
                         </tr>
@@ -622,9 +620,6 @@ export default function RedeemApprovalDashboard() {
                                   {item.discount}
                                 </p>
                               )}
-                            </td>
-                            <td className="px-5 py-4 font-black text-amber-300">
-                              {item.pointsAwarded}
                             </td>
                             <td className="whitespace-nowrap px-5 py-4 text-slate-300">
                               {formatDate(item.redeemedAt)}

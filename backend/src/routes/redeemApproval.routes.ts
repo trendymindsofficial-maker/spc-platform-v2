@@ -2,6 +2,7 @@ import { Router } from "express";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 
 import { getDb } from "../lib/firebase-admin";
+import { getOutletDiscount } from "../lib/outletDiscount";
 import { toDate } from "../lib/dates";
 import {
   asyncHandler,
@@ -17,12 +18,6 @@ export const redeemApprovalRouter = Router();
 redeemApprovalRouter.use(requireRedeemApproval);
 
 const MAX_REDEMPTIONS = 6;
-
-function getPointsForUsage(usageNumber: number): number {
-  if (usageNumber === 1) return 20;
-  if (usageNumber === 2) return 10;
-  return 5;
-}
 
 async function verifyApprovalAccess(uid: string) {
   const snap = await getDb()
@@ -206,7 +201,6 @@ redeemApprovalRouter.get(
         studentCardNumber: String(data.studentCardNumber || ""),
         offerTitle: String(data.offerTitle || ""),
         discount: String(data.discount || ""),
-        pointsAwarded: Number(data.pointsAwarded || 0),
         status: String(data.status || ""),
         redeemedAt: serializeTimestamp(data.redeemedAt),
       };
@@ -244,7 +238,6 @@ async function sendRedemptionCsv(
       studentCardNumber: String(data.studentCardNumber || ""),
       offerTitle: String(data.offerTitle || ""),
       discount: String(data.discount || ""),
-      pointsAwarded: Number(data.pointsAwarded || 0),
       status: String(data.status || ""),
       redeemedAt: serializeTimestamp(data.redeemedAt),
     };
@@ -271,7 +264,6 @@ async function sendRedemptionCsv(
     "Card Number",
     "Offer",
     "Discount",
-    "Points Awarded",
     "Redeemed At",
     "Status",
   ];
@@ -284,7 +276,6 @@ async function sendRedemptionCsv(
       item.studentCardNumber,
       item.offerTitle,
       item.discount,
-      item.pointsAwarded,
       item.redeemedAt || "",
       item.status,
     ]),
@@ -443,12 +434,21 @@ redeemApprovalRouter.post(
         canonicalStudent.membershipExpiryDate
       );
 
+      const isFreeLifetime =
+        canonicalStudent.membershipType === "free_lifetime" &&
+        canonicalStudent.paymentStatus === "free" &&
+        canonicalStudent.membershipActivationSource === "server_verified_registration" &&
+        Boolean(canonicalStudent.freeMembershipActivatedAt);
+
+      const isPaidMembershipActive =
+        canonicalStudent.paymentStatus === "paid" &&
+        Boolean(membershipExpiry) &&
+        membershipExpiry!.getTime() > Date.now();
+
       if (
         canonicalStudent.membershipStatus !== "active" ||
         canonicalStudent.status !== "active" ||
-        canonicalStudent.paymentStatus !== "paid" ||
-        !membershipExpiry ||
-        membershipExpiry.getTime() <= Date.now()
+        (!isFreeLifetime && !isPaidMembershipActive)
       ) {
         throw forbidden(
           "Student membership is inactive or expired. Please renew before redeeming."
@@ -577,22 +577,20 @@ redeemApprovalRouter.post(
       }
 
       const usageNumber = currentCount + 1;
-      const pointsAwarded = getPointsForUsage(usageNumber);
-
-      // Points document ID must match the student's profile document ID.
-      const pointsRef = db.collection("studentPoints").doc(studentRef.id);
-      const pointsSnap = await transaction.get(pointsRef);
       const studentSnap = await transaction.get(studentRef);
 
       if (!studentSnap.exists) {
         throw notFound("Student profile not found.");
       }
 
-      const studentData = studentSnap.data() || {};
-      const pointsData = pointsSnap.exists ? pointsSnap.data() || {} : {};
-      const currentPoints = Number(pointsData.totalPoints || 0);
-      const newTotalPoints = currentPoints + pointsAwarded;
+      // Revalidate Premium unlock at approval time using server-side records.
+      const outletDiscount = await getOutletDiscount(
+        transaction,
+        studentAuthUid,
+        businessId
+      );
 
+      const studentData = studentSnap.data() || {};
       const redemptionRef = db.collection("redemptions").doc();
       const now = FieldValue.serverTimestamp();
 
@@ -606,33 +604,6 @@ redeemApprovalRouter.post(
           count: usageNumber,
           maxAllowed: MAX_REDEMPTIONS,
           updatedAt: now,
-        },
-        { merge: true }
-      );
-
-      transaction.set(
-        pointsRef,
-        {
-          studentId: studentRef.id,
-          uid: studentAuthUid,
-          totalPoints: newTotalPoints,
-          lastPointsAwarded: pointsAwarded,
-          lastPointsBusinessId: businessId,
-          lastPointsRedemptionId: redemptionRef.id,
-          updatedAt: now,
-        },
-        { merge: true }
-      );
-
-      // Keep the legacy student profile balance in sync.
-      transaction.set(
-        studentRef,
-        {
-          points: newTotalPoints,
-          pointsUpdatedAt: now,
-          lastPointsAwarded: pointsAwarded,
-          lastPointsBusinessId: businessId,
-          lastPointsRedemptionId: redemptionRef.id,
         },
         { merge: true }
       );
@@ -666,8 +637,11 @@ redeemApprovalRouter.post(
           request.offerDiscount ||
           offer.discount ||
           "",
+        appliedDiscountPercent: outletDiscount.totalDiscountPercent,
+        baseDiscountPercent: outletDiscount.baseDiscountPercent,
+        extraDiscountPercent: outletDiscount.extraDiscountPercent,
+        premiumActive: outletDiscount.premiumActive,
         requestId,
-        pointsAwarded,
         usageNumber,
         redeemedAt: now,
         status: "redeemed",
@@ -680,14 +654,19 @@ redeemApprovalRouter.post(
         updatedAt: now,
         redemptionId: redemptionRef.id,
         usageCount: usageNumber,
-        pointsAwarded,
+        appliedDiscountPercent: outletDiscount.totalDiscountPercent,
+        baseDiscountPercent: outletDiscount.baseDiscountPercent,
+        extraDiscountPercent: outletDiscount.extraDiscountPercent,
+        premiumActive: outletDiscount.premiumActive,
       });
 
       return {
         redemptionId: redemptionRef.id,
         usageNumber,
-        pointsAwarded,
-        totalPoints: newTotalPoints,
+        appliedDiscountPercent: outletDiscount.totalDiscountPercent,
+        baseDiscountPercent: outletDiscount.baseDiscountPercent,
+        extraDiscountPercent: outletDiscount.extraDiscountPercent,
+        premiumActive: outletDiscount.premiumActive,
       };
     });
 

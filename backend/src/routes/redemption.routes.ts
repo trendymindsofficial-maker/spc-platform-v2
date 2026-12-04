@@ -5,6 +5,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { MAX_REDEMPTIONS_PER_BUSINESS } from "../config/constants";
 import { toDate } from "../lib/dates";
 import { getDb } from "../lib/firebase-admin";
+import { getOutletDiscount } from "../lib/outletDiscount";
 import { ApiError, asyncHandler, badRequest, notFound, readString } from "../lib/http";
 import { currentUser, requireUser } from "../middleware/auth";
 
@@ -62,29 +63,40 @@ redemptionRouter.post(
     }
 
     const authStudent = authStudentSnap.data() || {};
-    const expiryDate = toDate(authStudent.membershipExpiryDate);
-    const now = new Date();
+    const isFreeLifetime =
+      authStudent.membershipType === "free_lifetime" &&
+      authStudent.membershipStatus === "active" &&
+      authStudent.status === "active" &&
+      authStudent.paymentStatus === "free" &&
+      authStudent.membershipActivationSource === "server_verified_registration" &&
+      Boolean(authStudent.freeMembershipActivatedAt) &&
+      Boolean(String(authStudent.membershipCycleId || "").trim());
 
-    if (!expiryDate || expiryDate.getTime() <= now.getTime()) {
-      if (authStudent.membershipStatus !== "expired") {
+    if (!isFreeLifetime) {
+      const expiryDate = toDate(authStudent.membershipExpiryDate);
+      const now = new Date();
+
+      if (!expiryDate || expiryDate.getTime() <= now.getTime()) {
+        if (authStudent.membershipStatus !== "expired") {
+          await authStudentRef.update({
+            membershipStatus: "expired",
+            membershipUpdatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+
+        throw new ApiError(
+          403,
+          "Your SBC membership has expired. Please renew your membership before redeeming offers.",
+          "MEMBERSHIP_EXPIRED"
+        );
+      }
+
+      if (authStudent.membershipStatus === "expired") {
         await authStudentRef.update({
-          membershipStatus: "expired",
+          membershipStatus: "active",
           membershipUpdatedAt: FieldValue.serverTimestamp(),
         });
       }
-
-      throw new ApiError(
-        403,
-        "Your SBC membership has expired. Please renew your membership before redeeming offers.",
-        "MEMBERSHIP_EXPIRED"
-      );
-    }
-
-    if (authStudent.membershipStatus === "expired") {
-      await authStudentRef.update({
-        membershipStatus: "active",
-        membershipUpdatedAt: FieldValue.serverTimestamp(),
-      });
     }
 
     // Stable request ID: retries of the same attempt reuse the same document.
@@ -117,8 +129,10 @@ redemptionRouter.post(
           return {
             redemptionId: String(existing.redemptionId || ""),
             usageNumber: Number(existing.usageCount || 0),
-            pointsAwarded: Number(existing.pointsAwarded || 0),
-            totalPoints: Number(existing.totalPoints || 0),
+            appliedDiscountPercent: Number(existing.appliedDiscountPercent || 10),
+            baseDiscountPercent: Number(existing.baseDiscountPercent || 10),
+            extraDiscountPercent: Number(existing.extraDiscountPercent || 0),
+            premiumActive: existing.premiumActive === true,
             alreadyProcessed: true,
           };
         }
@@ -144,12 +158,21 @@ redemptionRouter.post(
       const cycleId = String(canonicalStudent.membershipCycleId || "").trim();
       const currentExpiry = toDate(canonicalStudent.membershipExpiryDate);
 
+      const isFreeLifetime =
+        canonicalStudent.membershipType === "free_lifetime" &&
+        canonicalStudent.paymentStatus === "free" &&
+        canonicalStudent.membershipActivationSource === "server_verified_registration" &&
+        Boolean(canonicalStudent.freeMembershipActivatedAt);
+
+      const isPaidMembershipActive =
+        canonicalStudent.paymentStatus === "paid" &&
+        Boolean(currentExpiry) &&
+        currentExpiry!.getTime() > Date.now();
+
       if (
         canonicalStudent.membershipStatus !== "active" ||
         canonicalStudent.status !== "active" ||
-        canonicalStudent.paymentStatus !== "paid" ||
-        !currentExpiry ||
-        currentExpiry.getTime() <= Date.now()
+        (!isFreeLifetime && !isPaidMembershipActive)
       ) {
         throw new ApiError(
           403,
@@ -238,15 +261,14 @@ redemptionRouter.post(
       }
 
       const usageNumber = currentCount + 1;
-      const pointsAwarded =
-        usageNumber === 1 ? 20 : usageNumber === 2 ? 10 : 5;
-
-      const pointsRef = db.collection("studentPoints").doc(studentRef.id);
-      const pointsSnap = await transaction.get(pointsRef);
+      // Validate the outlet's Premium unlock server-side in this transaction.
+      const outletDiscount = await getOutletDiscount(
+        transaction,
+        uid,
+        businessId
+      );
 
       const studentData = studentSnap.data() || {};
-      const pointsData = pointsSnap.exists ? pointsSnap.data() || {} : {};
-      const totalPoints = Number(pointsData.totalPoints || 0) + pointsAwarded;
       const timestamp = FieldValue.serverTimestamp();
 
       const finalBusinessName =
@@ -264,32 +286,6 @@ redemptionRouter.post(
           count: usageNumber,
           maxAllowed: MAX_REDEMPTIONS_PER_BUSINESS,
           updatedAt: timestamp,
-        },
-        { merge: true }
-      );
-
-      transaction.set(
-        pointsRef,
-        {
-          studentId: studentRef.id,
-          uid,
-          totalPoints,
-          lastPointsAwarded: pointsAwarded,
-          lastPointsBusinessId: businessId,
-          lastPointsRedemptionId: redemptionRef.id,
-          updatedAt: timestamp,
-        },
-        { merge: true }
-      );
-
-      transaction.set(
-        studentRef,
-        {
-          points: totalPoints,
-          pointsUpdatedAt: timestamp,
-          lastPointsAwarded: pointsAwarded,
-          lastPointsBusinessId: businessId,
-          lastPointsRedemptionId: redemptionRef.id,
         },
         { merge: true }
       );
@@ -317,8 +313,11 @@ redemptionRouter.post(
         offerId,
         offerTitle: finalOfferTitle,
         discount: finalDiscount,
+        appliedDiscountPercent: outletDiscount.totalDiscountPercent,
+        baseDiscountPercent: outletDiscount.baseDiscountPercent,
+        extraDiscountPercent: outletDiscount.extraDiscountPercent,
+        premiumActive: outletDiscount.premiumActive,
         requestId: requestRef.id,
-        pointsAwarded,
         usageNumber,
         redeemedAt: timestamp,
         status: "redeemed",
@@ -346,6 +345,10 @@ redemptionRouter.post(
         offerId,
         offerTitle: finalOfferTitle,
         offerDiscount: finalDiscount,
+        appliedDiscountPercent: outletDiscount.totalDiscountPercent,
+        baseDiscountPercent: outletDiscount.baseDiscountPercent,
+        extraDiscountPercent: outletDiscount.extraDiscountPercent,
+        premiumActive: outletDiscount.premiumActive,
         status: "approved",
         createdAt: timestamp,
         approvedAt: timestamp,
@@ -353,15 +356,15 @@ redemptionRouter.post(
         updatedAt: timestamp,
         redemptionId: redemptionRef.id,
         usageCount: usageNumber,
-        pointsAwarded,
-        totalPoints,
       });
 
       return {
         redemptionId: redemptionRef.id,
         usageNumber,
-        pointsAwarded,
-        totalPoints,
+        appliedDiscountPercent: outletDiscount.totalDiscountPercent,
+        baseDiscountPercent: outletDiscount.baseDiscountPercent,
+        extraDiscountPercent: outletDiscount.extraDiscountPercent,
+        premiumActive: outletDiscount.premiumActive,
       };
     });
 

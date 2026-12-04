@@ -7,14 +7,19 @@ const sections = [
       "Student Benefit Card (SBC) is a student membership platform operated under TrendyMinds, a proprietorship business. SBC helps members access eligible offers provided by participating partner businesses.",
   },
   {
-    title: "Membership Fee",
+    title: "Free Membership",
     content:
-      "The SBC membership fee is ₹199. Any applicable convenience fee or other charge will be displayed before payment. Please review the total payable amount before completing your transaction.",
+      "Student registration and SBC student membership are provided at no membership fee. Students are not required to pay ₹199 or any student membership activation charge.",
   },
   {
     title: "Membership Activation",
     content:
-      "Membership is intended to activate after successful payment confirmation. If payment is debited but membership is not activated, contact our support team with your transaction details. Do not share your OTP, password or complete payment credentials.",
+      "Eligible student accounts are activated after successful registration and server-side verification. No student membership payment is required. Contact support if your registration or account activation does not complete. Never share your OTP, password or payment credentials.",
+  },
+  {
+    title: "Outlet Premium",
+    content:
+      "Some participating outlets may offer an optional Outlet Premium benefit for ₹39 per student per outlet, valid for 30 days after successful payment verification. The applicable additional discount and availability are controlled by the participating outlet and SBC settings. This optional payment is separate from free student registration.",
   },
   {
     title: "Partner Offers",
@@ -69,8 +74,8 @@ export default function TermsPage() {
 
         <div className="space-y-4 bg-slate-50 p-4 sm:space-y-5 sm:p-8">
           <p className="text-sm leading-6 text-slate-600">
-            Please read these terms carefully before purchasing or using your
-            Student Benefit Card membership.
+            Please read these terms carefully before registering for or using your
+            Student Benefit Card and any optional paid benefits.
           </p>
 
           {sections.map((section, index) => (
@@ -112,7 +117,7 @@ export default function TermsPage() {
                   Contact
                 </h2>
                 <p className="mt-2 text-sm leading-7 text-slate-600">
-                  For membership, payment or offer-related assistance, visit
+                  For registration, Outlet Premium payment or offer-related assistance, visit
                   our{" "}
                   <Link
                     href="/contact"

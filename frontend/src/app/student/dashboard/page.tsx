@@ -42,7 +42,6 @@ interface RedemptionCoupon {
   offerDiscount: string;
   requestedAt: string;
   status: string;
-  pointsAwarded?: number;
 }
 
 const REDEMPTION_COUPON_STORAGE_KEY = "sbc_redemption_coupons";
@@ -57,14 +56,17 @@ interface Student {
   mobile?: string;
   email?: string;
   status?: string;
-  points?: number;
   referralCode?: string;
   successfulReferrals?: number;
   pendingReferrals?: number;
-  referralRewardUnlocked?: boolean;
 
   // Server-authoritative SBC membership fields
   membershipStatus?: "active" | "expired" | string;
+  membershipType?: string;
+  paymentStatus?: string;
+  membershipActivationSource?: string;
+  freeMembershipActivatedAt?: boolean;
+  membershipCycleId?: string;
   membershipStartDate?: string;
   membershipExpiryDate?: string;
   membershipPlan?: string;
@@ -92,9 +94,6 @@ export default function StudentDashboard() {
   const [notificationsReady, setNotificationsReady] =
     useState(false);
 
-  /* Cumulative points */
-  const [totalPoints, setTotalPoints] = useState(0);
-
   const referralCode = student?.referralCode || "";
   const scanRedeemRef = useRef<HTMLDivElement | null>(null);
   const [scanOpenRequest, setScanOpenRequest] = useState(0);
@@ -103,26 +102,7 @@ export default function StudentDashboard() {
   const [redemptionCoupons, setRedemptionCoupons] = useState<RedemptionCoupon[]>([]);
   const [selectedCouponId, setSelectedCouponId] = useState<string | null>(null);
 
-  // Referral payout wallet
-  const [payoutLoading, setPayoutLoading] = useState(false);
-  const [payoutRequesting, setPayoutRequesting] = useState(false);
-  const [showPayoutModal, setShowPayoutModal] = useState(false);
-  const [payoutError, setPayoutError] = useState("");
-  const [payoutSuccess, setPayoutSuccess] = useState("");
-  const [payoutAmount, setPayoutAmount] = useState("250");
-  const [payoutMethod, setPayoutMethod] = useState<"upi" | "bank">("upi");
-  const [upiId, setUpiId] = useState("");
-  const [accountHolderName, setAccountHolderName] = useState("");
-  const [accountNumber, setAccountNumber] = useState("");
-  const [ifsc, setIfsc] = useState("");
-  const [payoutHistory, setPayoutHistory] = useState<any[]>([]);
-  const [payoutWallet, setPayoutWallet] = useState({
-    successfulReferrals: 0,
-    totalEarned: 0,
-    paidAmount: 0,
-    pendingPayout: 0,
-    available: 0,
-  });
+  const [referralFeedback, setReferralFeedback] = useState("");
 
   /*
    * ==========================================
@@ -252,9 +232,6 @@ export default function StudentDashboard() {
         data.status ||
         "pending",
 
-      points:
-        Number(data.points || 0),
-
       referralCode:
         data.referralCode || uid.slice(0, 8).toUpperCase(),
 
@@ -264,11 +241,23 @@ export default function StudentDashboard() {
       pendingReferrals:
         Number(data.pendingReferrals || 0),
 
-      referralRewardUnlocked:
-        Boolean(data.referralRewardUnlocked || false),
-
       membershipStatus:
         data.membershipStatus || "",
+
+      membershipType:
+        data.membershipType || "",
+
+      paymentStatus:
+        data.paymentStatus || "",
+
+      membershipActivationSource:
+        data.membershipActivationSource || "",
+
+      freeMembershipActivatedAt:
+        Boolean(data.freeMembershipActivatedAt),
+
+      membershipCycleId:
+        data.membershipCycleId || "",
 
       membershipStartDate:
         data.membershipStartDate?.toDate?.()?.toISOString?.() ||
@@ -308,142 +297,6 @@ export default function StudentDashboard() {
     saveStudentToCache(
       studentData
     );
-  };
-
-  /*
-   * ==========================================
-   * LOAD STUDENT REWARD POINTS
-   * ==========================================
-   */
-
-  const loadStudentPoints = async (
-    authUid: string
-  ): Promise<string> => {
-    try {
-      /*
-       * IMPORTANT:
-       * Do not choose the highest duplicate studentPoints
-       * document. The points document must belong to the
-       * same student document used for the student profile.
-       */
-
-      let pointsDocumentId = authUid;
-
-      try {
-        const studentUidQuery =
-          query(
-            collection(
-              db,
-              "students"
-            ),
-            where(
-              "uid",
-              "==",
-              authUid
-            )
-          );
-
-        const studentUidSnap =
-          await getDocs(
-            studentUidQuery
-          );
-
-        /*
-         * Prefer the complete student profile document.
-         * This prevents an incomplete duplicate record from
-         * being used just because it appears first.
-         */
-        const completeStudentDoc =
-          studentUidSnap.docs.find(
-            (studentDoc) => {
-              const data =
-                studentDoc.data();
-
-              return Boolean(
-                data.fullName &&
-                data.cardNumber
-              );
-            }
-          );
-
-        if (completeStudentDoc) {
-          pointsDocumentId =
-            completeStudentDoc.id;
-        } else if (
-          studentUidSnap.docs.length > 0
-        ) {
-          pointsDocumentId =
-            studentUidSnap.docs[0].id;
-        }
-      } catch (
-        studentLookupError
-      ) {
-        console.error(
-          "Student document ID lookup for points failed:",
-          studentLookupError
-        );
-      }
-
-      const pointsSnap =
-        await getDoc(
-          doc(
-            db,
-            "studentPoints",
-            pointsDocumentId
-          )
-        );
-
-      const storedPoints =
-        pointsSnap.exists()
-          ? Number(
-              pointsSnap.data()
-                .totalPoints || 0
-            )
-          : 0;
-
-      setTotalPoints(
-        storedPoints
-      );
-
-      setStudent(
-        (current) => {
-          if (!current) {
-            return current;
-          }
-
-          const updated = {
-            ...current,
-            points: storedPoints,
-          };
-
-          saveStudentToCache(
-            updated
-          );
-
-          return updated;
-        }
-      );
-
-      console.log(
-        "⭐ FINAL STUDENT POINTS:",
-        {
-          authUid,
-          pointsDocument:
-            pointsDocumentId,
-          totalPoints:
-            storedPoints,
-        }
-      );
-
-      return pointsDocumentId;
-    } catch (error) {
-      console.error(
-        "Student points load error:",
-        error
-      );
-
-      return authUid;
-    }
   };
 
   /*
@@ -1208,10 +1061,6 @@ export default function StudentDashboard() {
   useEffect(() => {
     let mounted = true;
 
-    let unsubscribePoints:
-      | (() => void)
-      | null = null;
-
     const unsubscribe =
       onAuthStateChanged(
         auth,
@@ -1338,101 +1187,6 @@ export default function StudentDashboard() {
           }
 
           /*
-           * LOAD POINTS
-           */
-
-          const pointsDocumentId =
-            await loadStudentPoints(
-              user.uid
-            );
-
-          if (!mounted) {
-            return;
-          }
-
-          if (
-            unsubscribePoints
-          ) {
-            unsubscribePoints();
-
-            unsubscribePoints =
-              null;
-          }
-
-          /*
-           * REAL-TIME POINTS
-           */
-
-          unsubscribePoints =
-            onSnapshot(
-              doc(
-                db,
-                "studentPoints",
-                pointsDocumentId
-              ),
-              (
-                pointsSnap
-              ) => {
-                if (
-                  !mounted
-                ) {
-                  return;
-                }
-
-                const latestTotalPoints =
-                  pointsSnap.exists()
-                    ? Number(
-                        pointsSnap.data()
-                          .totalPoints ||
-                          0
-                      )
-                    : 0;
-
-                setTotalPoints(
-                  latestTotalPoints
-                );
-
-                setStudent(
-                  (
-                    current
-                  ) => {
-                    if (
-                      !current
-                    ) {
-                      return current;
-                    }
-
-                    const updated =
-                      {
-                        ...current,
-                        points:
-                          latestTotalPoints,
-                      };
-
-                    saveStudentToCache(
-                      updated
-                    );
-
-                    return updated;
-                  }
-                );
-
-                console.log(
-                  "⭐ STUDENT DASHBOARD REAL-TIME TOTAL POINTS:",
-                  latestTotalPoints
-                );
-              },
-              (
-                pointsError
-              ) => {
-                console.error(
-                  "Student points listener error:",
-                  pointsError
-                );
-              }
-            );
-
-          /*
            * DASHBOARD READY
            */
 
@@ -1463,14 +1217,6 @@ export default function StudentDashboard() {
 
       unsubscribe();
 
-      if (
-        unsubscribePoints
-      ) {
-        unsubscribePoints();
-
-        unsubscribePoints =
-          null;
-      }
     };
   }, [
     router,
@@ -1515,7 +1261,6 @@ export default function StudentDashboard() {
             offerDiscount: String(data.offerDiscount || ""),
             requestedAt: createdAt,
             status: String(data.status || "pending").toLowerCase(),
-            pointsAwarded: Number(data.pointsAwarded || data.lastPointsEarned || 0),
           };
         });
 
@@ -1558,9 +1303,6 @@ export default function StudentDashboard() {
                         offerTitle: String(data.offerTitle || item.offerTitle),
                         offerDiscount: String(data.offerDiscount || item.offerDiscount || ""),
                         status: String(data.status || item.status || "pending").toLowerCase(),
-                        pointsAwarded: Number(
-                          data.pointsAwarded || data.lastPointsEarned || item.pointsAwarded || 0
-                        ),
                       }
                     : item
                 );
@@ -1600,11 +1342,8 @@ export default function StudentDashboard() {
 
 
   useEffect(() => {
-    if (!student) return;
-
-    loadPayoutWallet(true).catch((error) => {
-      console.error("Initial payout wallet load failed:", error);
-    });
+    if (!student?.uid) return;
+    void refreshReferralCount(true);
   }, [student?.uid]);
 
   /*
@@ -1612,8 +1351,8 @@ export default function StudentDashboard() {
    * MEMBERSHIP
    * ==========================================
    *
-   * Membership validity is determined from the server-authoritative
-   * membershipExpiryDate. We do not trust membershipStatus alone.
+   * Free Membership access requires server-verified activation fields.
+   * Paid memberships continue to use their expiry date.
    */
 
   const membershipExpiry = student?.membershipExpiryDate
@@ -1624,6 +1363,15 @@ export default function StudentDashboard() {
     ? new Date(student.membershipStartDate)
     : null;
 
+  const isVerifiedFreeLifetime =
+    student?.membershipType === "free_lifetime" &&
+    student?.membershipStatus === "active" &&
+    student?.status === "active" &&
+    student?.paymentStatus === "free" &&
+    student?.membershipActivationSource === "server_verified_registration" &&
+    student?.freeMembershipActivatedAt === true &&
+    Boolean(String(student?.membershipCycleId || "").trim());
+
   const membershipDateIsValid =
     Boolean(
       membershipExpiry &&
@@ -1631,10 +1379,17 @@ export default function StudentDashboard() {
     );
 
   const membershipIsActive =
-    membershipDateIsValid &&
-    membershipExpiry!.getTime() > Date.now();
+    isVerifiedFreeLifetime ||
+    (
+      student?.paymentStatus === "paid" &&
+      student?.membershipStatus === "active" &&
+      student?.status === "active" &&
+      membershipDateIsValid &&
+      membershipExpiry!.getTime() > Date.now()
+    );
 
   const membershipIsExpired =
+    !isVerifiedFreeLifetime &&
     membershipDateIsValid &&
     membershipExpiry!.getTime() <= Date.now();
 
@@ -1700,10 +1455,6 @@ export default function StudentDashboard() {
       month: "short",
       year: "numeric",
     });
-  };
-
-  const renewMembership = () => {
-    router.push("/student/renew");
   };
 
   /*
@@ -1820,10 +1571,6 @@ export default function StudentDashboard() {
         return;
       }
 
-      await loadStudentPoints(
-        user.uid
-      );
-
       setLoading(
         false
       );
@@ -1845,96 +1592,36 @@ export default function StudentDashboard() {
 
   /*
    * ==========================================
-   * REFERRAL PAYOUT WALLET
+   * REFERRAL RECONCILIATION
    * ==========================================
    */
 
-  const getAuthenticatedHeaders = async (): Promise<Record<string, string>> => {
-    const user = auth.currentUser;
-    if (!user) {
-      throw new Error("Please login again and try.");
-    }
-
-    const token = await user.getIdToken();
-    return {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    };
-  };
-
-  const loadPayoutWallet = async (silent = false) => {
+  const refreshReferralCount = async (silent = false) => {
     try {
-      if (!silent) setPayoutLoading(true);
-      setPayoutError("");
+      const user = auth.currentUser;
+      if (!user) return;
 
-      const headers = await getAuthenticatedHeaders();
+      const token = await user.getIdToken();
 
-      // Recover any already-paid referrals that may not have been processed
-      // at the time the referred student completed payment.
-      await apiFetch("/api/referral/reconcile", {
+      const response = await apiFetch("/api/referral/reconcile", {
         method: "POST",
-        headers,
-      }).catch(() => null);
-
-      const response = await apiFetch("/api/payout/history", {
-        method: "GET",
-        headers,
-        cache: "no-store",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
       });
 
-      const data = await response.json().catch(() => ({}));
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || "Unable to load referral payout wallet.");
+      if (!response.ok) {
+        throw new Error("Referral reconciliation failed.");
       }
 
-      const wallet = data.wallet || {};
-      setPayoutWallet({
-        successfulReferrals: Number(wallet.successfulReferrals || 0),
-        totalEarned: Number(wallet.totalEarned || 0),
-        paidAmount: Number(wallet.paidAmount || 0),
-        pendingPayout: Number(wallet.pendingPayout || 0),
-        available: Number(wallet.available || 0),
-      });
-      setPayoutHistory(Array.isArray(data.history) ? data.history : []);
-
-      // Keep the referral card in sync with the server-side wallet.
-      setStudent((current) => {
-        if (!current) return current;
-        const updated = {
-          ...current,
-          successfulReferrals: Number(wallet.successfulReferrals || 0),
-          referralRewardUnlocked: Number(wallet.successfulReferrals || 0) >= 10,
-        };
-        saveStudentToCache(updated);
-        return updated;
-      });
+      await loadStudent(user.uid, user.email);
     } catch (error) {
-      console.error("Payout wallet load error:", error);
+      console.error("Referral count refresh failed:", error);
       if (!silent) {
-        setPayoutError(
-          error instanceof Error
-            ? error.message
-            : "Unable to load referral payout wallet."
-        );
+        setReferralFeedback("Unable to refresh referral progress. Please try again.");
       }
-    } finally {
-      if (!silent) setPayoutLoading(false);
     }
-  };
-
-  const openPayoutModal = () => {
-    setPayoutError("");
-    setPayoutSuccess("");
-    setPayoutAmount(
-      String(
-        Math.max(
-          250,
-          payoutWallet.available >= 250 ? 250 : payoutWallet.available
-        )
-      )
-    );
-    setShowPayoutModal(true);
   };
 
   const getReferralLink = () => {
@@ -1948,12 +1635,10 @@ export default function StudentDashboard() {
 
     try {
       await navigator.clipboard.writeText(link);
-      setPayoutSuccess("Referral link copied successfully.");
-      setPayoutError("");
+      setReferralFeedback("Referral link copied successfully.");
     } catch (error) {
       console.error("Referral link copy failed:", error);
-      setPayoutError("Unable to copy referral link. Please copy it manually.");
-      setPayoutSuccess("");
+      setReferralFeedback("Unable to copy referral link. Please copy it manually.");
     }
   };
 
@@ -1981,79 +1666,7 @@ export default function StudentDashboard() {
     } catch (error) {
       if ((error as DOMException)?.name === "AbortError") return;
       console.error("Referral sharing failed:", error);
-      setPayoutError("Unable to share the referral link right now.");
-      setPayoutSuccess("");
-    }
-  };
-
-  const submitPayoutRequest = async () => {
-    try {
-      setPayoutRequesting(true);
-      setPayoutError("");
-      setPayoutSuccess("");
-
-      const amount = Number(payoutAmount);
-
-      if (!Number.isInteger(amount) || amount < 250) {
-        throw new Error("Minimum payout request is ₹250.");
-      }
-
-      if (amount > payoutWallet.available) {
-        throw new Error(
-          `Available payout balance is ₹${payoutWallet.available.toLocaleString()}.`
-        );
-      }
-
-      if (payoutMethod === "upi" && !upiId.trim()) {
-        throw new Error("Please enter your UPI ID.");
-      }
-
-      if (
-        payoutMethod === "bank" &&
-        (!accountHolderName.trim() ||
-          !accountNumber.trim() ||
-          !ifsc.trim())
-      ) {
-        throw new Error("Please enter complete bank details.");
-      }
-
-      const headers = await getAuthenticatedHeaders();
-
-      const response = await apiFetch("/api/payout/request", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          amount,
-          method: payoutMethod,
-          upiId: payoutMethod === "upi" ? upiId.trim() : "",
-          accountHolderName:
-            payoutMethod === "bank" ? accountHolderName.trim() : "",
-          accountNumber:
-            payoutMethod === "bank" ? accountNumber.trim() : "",
-          ifsc: payoutMethod === "bank" ? ifsc.trim().toUpperCase() : "",
-        }),
-      });
-
-      const data = await response.json().catch(() => ({}));
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || "Unable to submit payout request.");
-      }
-
-      setPayoutSuccess(
-        `Payout request for ₹${amount.toLocaleString()} submitted successfully.`
-      );
-      setShowPayoutModal(false);
-      await loadPayoutWallet(true);
-    } catch (error) {
-      console.error("Payout request error:", error);
-      setPayoutError(
-        error instanceof Error
-          ? error.message
-          : "Unable to submit payout request."
-      );
-    } finally {
-      setPayoutRequesting(false);
+      setReferralFeedback("Unable to share the referral link right now.");
     }
   };
 
@@ -2385,31 +1998,6 @@ export default function StudentDashboard() {
                       Explore Offers →
                     </span>
                   </button>
-
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.05] p-5">
-                    <p className="text-xs font-black uppercase tracking-[0.18em] text-white/45">
-                      Reward Points
-                    </p>
-                    <div className="mt-2 flex items-end gap-2">
-                      <span className="text-4xl font-black text-[#f1cf63]">
-                        {totalPoints.toLocaleString()}
-                      </span>
-                      <span className="pb-1 text-sm font-bold text-white/50">
-                        / 1500
-                      </span>
-                    </div>
-                    <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
-                      <div
-                        className="h-full rounded-full bg-[#d4af37] transition-all"
-                        style={{
-                          width: `${Math.min(100, (totalPoints / 1500) * 100)}%`,
-                        }}
-                      />
-                    </div>
-                    <p className="mt-3 text-xs font-semibold text-white/55">
-                      {Math.max(0, 1500 - totalPoints).toLocaleString()} points to reach 1,500 and qualify for the Surprise Gift 🎁
-                    </p>
-                  </div>
                 </div>
               </div>
             </div>
@@ -2435,37 +2023,8 @@ export default function StudentDashboard() {
           </button>
         </section>
 
-        {/* MOBILE REWARD POINTS */}
-        <section className="mt-7 md:hidden">
-          <div className="rounded-[2rem] border border-[#d4af37]/25 bg-[#07111f] p-6 text-white shadow-[0_20px_60px_rgba(7,17,31,0.14)]">
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-white/45">
-              Reward Points
-            </p>
-            <div className="mt-2 flex items-end gap-2">
-              <span className="text-4xl font-black text-[#f1cf63]">
-                {totalPoints.toLocaleString()}
-              </span>
-              <span className="pb-1 text-sm font-bold text-white/50">
-                / 1500
-              </span>
-            </div>
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
-              <div
-                className="h-full rounded-full bg-[#d4af37] transition-all"
-                style={{
-                  width: `${Math.min(100, (totalPoints / 1500) * 100)}%`,
-                }}
-              />
-            </div>
-            <p className="mt-3 text-xs font-semibold text-white/55">
-              {Math.max(0, 1500 - totalPoints).toLocaleString()} points to reach 1,500 and qualify for the Surprise Gift 🎁
-            </p>
-            <p className="mt-3 rounded-xl border border-[#d4af37]/25 bg-[#d4af37]/10 px-3 py-2 text-xs font-black leading-5 text-[#f1cf63]">🎁 Surprise Gift for the first 100 members who reach 1,500 points!</p>
-          </div>
-        </section>
 
         {/* REFERRAL MARKETING */}
-
         <section className="mt-7">
           <div className="relative overflow-hidden rounded-[2rem] border border-[#d4af37]/25 bg-gradient-to-br from-[#07111f] via-[#101b2b] to-[#17243a] p-7 text-white shadow-[0_20px_60px_rgba(7,17,31,0.14)] sm:p-9">
             <div className="absolute -right-20 -top-20 h-56 w-56 rounded-full bg-[#d4af37]/10 blur-3xl" />
@@ -2478,39 +2037,60 @@ export default function StudentDashboard() {
                 </div>
 
                 <h2 className="mt-4 text-3xl font-black tracking-tight sm:text-4xl">
-                  Refer Friends. Grow Your SBC Rewards.
+                  Refer Friends. Earn Free Food Rewards.
                 </h2>
 
                 <p className="mt-3 max-w-2xl text-sm leading-6 text-white/65 sm:text-base">
-                  Share your personal referral link with friends and help more students join the SBC community. Your referral activity and rewards are tracked automatically.
+                  Share your personal referral link with friends and help more students join the SBC community.
+                  Every 100 eligible successful referrals unlocks one Free Food Reward.
                 </p>
+
                 <div className="mt-5 rounded-2xl border-2 border-[#d4af37]/60 bg-gradient-to-r from-[#d4af37]/20 to-amber-500/5 p-5 shadow-[0_0_30px_rgba(212,175,55,0.12)]">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                      <p className="text-xs font-black uppercase tracking-[0.18em] text-[#f1cf63]">Referral Reward</p>
-                      <p className="mt-1 text-3xl font-black text-white">Refer 10 Students. Get ₹250!</p>
-                      <p className="mt-2 text-sm leading-5 text-white/70">10 students must join through your referral link and meet SBC referral eligibility.</p>
+                      <p className="text-xs font-black uppercase tracking-[0.18em] text-[#f1cf63]">
+                        Free Food Reward
+                      </p>
+                      <p className="mt-1 text-3xl font-black text-white">
+                        Refer 100 Students. Get 1 Reward!
+                      </p>
+                      <p className="mt-2 text-sm leading-5 text-white/70">
+                        Only eligible, successfully activated student referrals count toward your reward.
+                      </p>
                     </div>
                     <div className="shrink-0 rounded-2xl bg-[#d4af37] px-5 py-3 text-center text-[#07111f]">
-                      <p className="text-xs font-black uppercase tracking-wider">Cash Payout</p>
-                      <p className="text-3xl font-black">₹250</p>
+                      <p className="text-xs font-black uppercase tracking-wider">Rewards Earned</p>
+                      <p className="text-3xl font-black">
+                        {Math.floor(Number(student?.successfulReferrals || 0) / 100)}
+                      </p>
                     </div>
                   </div>
+
                   <div className="mt-4">
                     <div className="mb-2 flex items-center justify-between gap-3 text-xs font-bold">
-                      <span className="text-white/70">Referral progress</span>
-                      <span className="text-[#f1cf63]">{Math.min(10, payoutWallet.successfulReferrals)}/10 students</span>
+                      <span className="text-white/70">Next reward progress</span>
+                      <span className="text-[#f1cf63]">
+                        {Number(student?.successfulReferrals || 0) % 100}/100 referrals
+                      </span>
                     </div>
                     <div className="h-2.5 overflow-hidden rounded-full bg-white/10">
-                      <div className="h-full rounded-full bg-[#d4af37] transition-all" style={{ width: `${Math.min(100, (payoutWallet.successfulReferrals / 10) * 100)}%` }} />
+                      <div
+                        className="h-full rounded-full bg-[#d4af37] transition-all"
+                        style={{ width: `${Number(student?.successfulReferrals || 0) % 100}%` }}
+                      />
                     </div>
+                    <p className="mt-2 text-xs text-white/55">
+                      {Math.floor(Number(student?.successfulReferrals || 0) / 100) * 100} referrals completed
+                      {" · "}
+                      {100 - (Number(student?.successfulReferrals || 0) % 100)} more for the next reward
+                    </p>
                   </div>
                 </div>
 
-                <div className="mt-6 grid gap-3 sm:grid-cols-3">
+                <div className="mt-6 grid gap-3 sm:grid-cols-2">
                   <div className="rounded-2xl border border-white/10 bg-white/[0.06] p-4">
                     <p className="text-[10px] font-black uppercase tracking-[0.16em] text-white/40">
-                      Your Code
+                      Your Referral Code
                     </p>
                     <p className="mt-2 break-all text-lg font-black tracking-wider text-[#f1cf63]">
                       {referralCode || "—"}
@@ -2519,19 +2099,10 @@ export default function StudentDashboard() {
 
                   <div className="rounded-2xl border border-white/10 bg-white/[0.06] p-4">
                     <p className="text-[10px] font-black uppercase tracking-[0.16em] text-white/40">
-                      Successful
+                      Successful Referrals
                     </p>
                     <p className="mt-2 text-2xl font-black text-white">
-                      {payoutWallet.successfulReferrals.toLocaleString()}
-                    </p>
-                  </div>
-
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.06] p-4">
-                    <p className="text-[10px] font-black uppercase tracking-[0.16em] text-white/40">
-                      Available Reward
-                    </p>
-                    <p className="mt-2 text-2xl font-black text-[#f1cf63]">
-                      ₹{payoutWallet.available.toLocaleString()}
+                      {Number(student?.successfulReferrals || 0).toLocaleString()}
                     </p>
                   </div>
                 </div>
@@ -2554,169 +2125,50 @@ export default function StudentDashboard() {
                   >
                     🔗 Copy Link
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={openPayoutModal}
-                    disabled={payoutWallet.available < 250 || payoutLoading}
-                    className="rounded-xl border border-[#d4af37]/30 bg-[#d4af37]/10 px-6 py-3.5 text-sm font-black text-[#f1cf63] transition hover:bg-[#d4af37]/20 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    💰 Request Payout
-                  </button>
                 </div>
 
-                {(payoutSuccess || payoutError) && (
-                  <div
-                    className={`mt-4 rounded-xl border p-3 text-sm font-semibold ${
-                      payoutError
-                        ? "border-red-300/20 bg-red-500/10 text-red-200"
-                        : "border-emerald-300/20 bg-emerald-500/10 text-emerald-200"
-                    }`}
-                  >
-                    {payoutError || payoutSuccess}
+                {referralFeedback && (
+                  <div className="mt-4 rounded-xl border border-emerald-300/20 bg-emerald-500/10 p-3 text-sm font-semibold text-emerald-200">
+                    {referralFeedback}
                   </div>
                 )}
               </div>
 
               <div className="rounded-[1.5rem] border border-white/10 bg-white/[0.06] p-6 backdrop-blur-xl">
                 <p className="text-xs font-black uppercase tracking-[0.18em] text-[#f1cf63]">
-                  Referral Wallet
+                  Your Free Food Rewards
                 </p>
 
                 <div className="mt-5 space-y-3">
                   <div className="flex items-center justify-between rounded-xl bg-white/5 px-4 py-3">
-                    <span className="text-sm text-white/55">Total earned</span>
-                    <span className="font-black">₹{payoutWallet.totalEarned.toLocaleString()}</span>
-                  </div>
-                  <div className="flex items-center justify-between rounded-xl bg-white/5 px-4 py-3">
-                    <span className="text-sm text-white/55">Paid</span>
-                    <span className="font-black">₹{payoutWallet.paidAmount.toLocaleString()}</span>
-                  </div>
-                  <div className="flex items-center justify-between rounded-xl bg-white/5 px-4 py-3">
-                    <span className="text-sm text-white/55">Pending payout</span>
-                    <span className="font-black">₹{payoutWallet.pendingPayout.toLocaleString()}</span>
+                    <span className="text-sm text-white/55">Successful referrals</span>
+                    <span className="font-black">
+                      {Number(student?.successfulReferrals || 0).toLocaleString()}
+                    </span>
                   </div>
                   <div className="flex items-center justify-between rounded-xl border border-[#d4af37]/20 bg-[#d4af37]/10 px-4 py-3">
-                    <span className="text-sm font-bold text-[#f1cf63]">Available</span>
-                    <span className="text-lg font-black text-[#f1cf63]">₹{payoutWallet.available.toLocaleString()}</span>
+                    <span className="text-sm font-bold text-[#f1cf63]">Rewards earned</span>
+                    <span className="text-2xl font-black text-[#f1cf63]">
+                      {Math.floor(Number(student?.successfulReferrals || 0) / 100)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl bg-white/5 px-4 py-3">
+                    <span className="text-sm text-white/55">Next reward at</span>
+                    <span className="font-black">
+                      {(Math.floor(Number(student?.successfulReferrals || 0) / 100) + 1) * 100}
+                    </span>
                   </div>
                 </div>
 
-                <p className="mt-4 text-xs leading-5 text-white/40">
-                  Minimum payout request: ₹250. Referral wallet is verified from the SBC server before payout requests are submitted.
+                <p className="mt-4 text-xs leading-5 text-white/50">
+                  Each completed 100-referral milestone earns one Free Food Reward. Rewards accumulate at every milestone.
                 </p>
               </div>
             </div>
           </div>
         </section>
 
-        {/* PAYOUT MODAL */}
-        {showPayoutModal && (
-          <div className="fixed inset-0 z-[110] flex items-center justify-center bg-[#07111f]/75 p-5 backdrop-blur-sm">
-            <div className="w-full max-w-lg rounded-[2rem] bg-white p-7 shadow-[0_30px_100px_rgba(7,17,31,0.35)] sm:p-8">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-xs font-black uppercase tracking-[0.18em] text-[#b18a16]">Referral Wallet</p>
-                  <h2 className="mt-2 text-2xl font-black text-[#07111f]">Request Payout</h2>
-                  <p className="mt-2 text-sm text-slate-500">Available: ₹{payoutWallet.available.toLocaleString()}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowPayoutModal(false)}
-                  className="rounded-full bg-slate-100 px-3 py-2 text-slate-600"
-                >
-                  ✕
-                </button>
-              </div>
-
-              <div className="mt-6">
-                <label className="text-xs font-black uppercase tracking-[0.15em] text-slate-500">Amount</label>
-                <input
-                  value={payoutAmount}
-                  onChange={(e) => setPayoutAmount(e.target.value)}
-                  inputMode="numeric"
-                  className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3.5 font-bold outline-none focus:border-[#d4af37]"
-                  placeholder="250"
-                />
-              </div>
-
-              <div className="mt-5 grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setPayoutMethod("upi")}
-                  className={`rounded-xl border px-4 py-3 text-sm font-black ${
-                    payoutMethod === "upi"
-                      ? "border-[#d4af37] bg-[#d4af37]/10 text-[#8a680c]"
-                      : "border-slate-200 text-slate-500"
-                  }`}
-                >
-                  UPI
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPayoutMethod("bank")}
-                  className={`rounded-xl border px-4 py-3 text-sm font-black ${
-                    payoutMethod === "bank"
-                      ? "border-[#d4af37] bg-[#d4af37]/10 text-[#8a680c]"
-                      : "border-slate-200 text-slate-500"
-                  }`}
-                >
-                  Bank
-                </button>
-              </div>
-
-              {payoutMethod === "upi" ? (
-                <div className="mt-5">
-                  <label className="text-xs font-black uppercase tracking-[0.15em] text-slate-500">UPI ID</label>
-                  <input
-                    value={upiId}
-                    onChange={(e) => setUpiId(e.target.value)}
-                    className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3.5 font-semibold outline-none focus:border-[#d4af37]"
-                    placeholder="name@upi"
-                  />
-                </div>
-              ) : (
-                <div className="mt-5 space-y-3">
-                  <input
-                    value={accountHolderName}
-                    onChange={(e) => setAccountHolderName(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-4 py-3.5 font-semibold outline-none focus:border-[#d4af37]"
-                    placeholder="Account holder name"
-                  />
-                  <input
-                    value={accountNumber}
-                    onChange={(e) => setAccountNumber(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-4 py-3.5 font-semibold outline-none focus:border-[#d4af37]"
-                    placeholder="Account number"
-                  />
-                  <input
-                    value={ifsc}
-                    onChange={(e) => setIfsc(e.target.value.toUpperCase())}
-                    className="w-full rounded-xl border border-slate-200 px-4 py-3.5 font-semibold uppercase outline-none focus:border-[#d4af37]"
-                    placeholder="IFSC code"
-                  />
-                </div>
-              )}
-
-              {payoutError && (
-                <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">
-                  {payoutError}
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={submitPayoutRequest}
-                disabled={payoutRequesting || payoutWallet.available < 250}
-                className="mt-6 w-full rounded-xl bg-[#07111f] px-5 py-4 text-sm font-black text-white transition hover:bg-[#122039] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {payoutRequesting ? "Submitting..." : "Submit Payout Request"}
-              </button>
-            </div>
-          </div>
-        )}
-
-                {/* DIGITAL CARD + MEMBERSHIP */}
+        {/* DIGITAL CARD + MEMBERSHIP */}
         <section id="your-card" className="mt-7 grid gap-7 lg:grid-cols-2">
           <div className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#111d2d] via-[#07111f] to-[#020811] p-6 text-white shadow-[0_20px_60px_rgba(7,17,31,0.18)] sm:p-8">
             <div className="absolute -right-16 -top-16 h-48 w-48 rounded-full bg-[#d4af37]/10 blur-3xl" />
@@ -2780,14 +2232,16 @@ export default function StudentDashboard() {
               </div>
               <div className="mt-6 grid gap-3 sm:grid-cols-2">
                 <div className="rounded-xl bg-white/75 p-4"><p className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-400">Started</p><p className="mt-1 text-sm font-black text-[#07111f]">{formatMembershipDate(membershipStart)}</p></div>
-                <div className="rounded-xl bg-white/75 p-4"><p className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-400">Valid Until</p><p className="mt-1 text-sm font-black text-[#07111f]">{formatMembershipDate(membershipExpiry)}</p></div>
-                <div className="rounded-xl bg-white/75 p-4"><p className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-400">Plan</p><p className="mt-1 text-sm font-black text-[#07111f]">{student.membershipPlan || "Student Plan"}</p></div>
+                <div className="rounded-xl bg-white/75 p-4"><p className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-400">Valid Until</p><p className="mt-1 text-sm font-black text-[#07111f]">{isVerifiedFreeLifetime ? "—" : formatMembershipDate(membershipExpiry)}</p></div>
+                <div className="rounded-xl bg-white/75 p-4"><p className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-400">Plan</p><p className="mt-1 text-sm font-black text-[#07111f]">{isVerifiedFreeLifetime ? "Free Membership" : student.membershipPlan || "Student Plan"}</p></div>
                 <div className="rounded-xl bg-white/75 p-4"><p className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-400">Card Number</p><p className="mt-1 text-sm font-black text-[#07111f]">{student.cardNumber || "—"}</p></div>
               </div>
               {membershipIsActive ? (
                 <div className="mt-5 rounded-xl border border-emerald-200 bg-white/70 p-4 text-sm font-semibold text-emerald-800">✓ You are all set. Enjoy exclusive SBC student benefits.</div>
               ) : membershipIsExpired ? (
-                <button type="button" onClick={renewMembership} className="mt-5 w-full rounded-xl bg-[#d4af37] py-3.5 text-sm font-black text-[#07111f] transition hover:bg-[#f1cf63]">Renew SBC Membership →</button>
+                <p className="mt-5 rounded-xl border border-amber-200 bg-white/70 p-4 text-xs leading-5 text-amber-700">
+                  Your previous membership has expired. Membership renewal is no longer available. Please contact SBC support for assistance.
+                </p>
               ) : (
                 <p className="mt-5 rounded-xl border border-amber-200 bg-white/70 p-4 text-xs leading-5 text-amber-700">Membership dates are not available for this account yet. Please refresh after your membership payment is completed.</p>
               )}

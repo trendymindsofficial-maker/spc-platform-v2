@@ -18,6 +18,15 @@ export const MEMBERSHIP_PLAN = "1_year";
 /** Gateway amount in paise. */
 export const MEMBERSHIP_AMOUNT_PAISE = MEMBERSHIP_AMOUNT * 100;
 
+/** Optional premium unlock price per outlet, in rupees. */
+export const OUTLET_UNLOCK_AMOUNT = 39;
+
+/** Gateway amount in paise. */
+export const OUTLET_UNLOCK_AMOUNT_PAISE = OUTLET_UNLOCK_AMOUNT * 100;
+
+/** Premium unlock validity from successful payment date. */
+export const OUTLET_UNLOCK_VALIDITY_DAYS = 30;
+
 /** Maximum redemptions per student per business, across all offers. */
 export const MAX_REDEMPTIONS_PER_BUSINESS = 6;
 

@@ -29,7 +29,6 @@ import {
   serverTimestamp,
 } from "firebase/firestore";
 
-import MembershipPayment from "@/components/MembershipPayment";
 
 /*
  * The invisible reCAPTCHA gets its own off-screen container. It must not
@@ -55,9 +54,7 @@ export default function StudentRegister() {
    * Set once the account exists and the student still owes the
    * membership fee. Switches the page to the payment step.
    */
-  const [registeredUid, setRegisteredUid] = useState("");
   const [registeredCardNumber, setRegisteredCardNumber] = useState("");
-  const [registeredMobile, setRegisteredMobile] = useState("");
   const [membershipActivated, setMembershipActivated] = useState(false);
 
   const [fullName, setFullName] = useState("");
@@ -802,6 +799,44 @@ export default function StudentRegister() {
 
   /*
    * ============================================================
+   * ACTIVATE FREE LIFETIME MEMBERSHIP
+   * ============================================================
+   */
+
+  const activateFreeMembership = async (
+    uid: string,
+    cardNumber: string,
+    mobileNumber: string
+  ) => {
+    const firebaseUser = auth.currentUser;
+
+    if (!firebaseUser || firebaseUser.uid !== uid) {
+      throw new Error("Your verified login session has expired. Please login again.");
+    }
+
+    const idToken = await firebaseUser.getIdToken();
+
+    const response = await apiFetch("/api/student/activate-free-membership", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({}),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || data.success !== true) {
+      throw new Error(data.error || "Unable to activate your free SBC membership.");
+    }
+
+    setRegisteredCardNumber(cardNumber);
+    setMembershipActivated(true);
+  };
+
+  /*
+   * ============================================================
    * REGISTER STUDENT
    * ============================================================
    */
@@ -906,9 +941,20 @@ export default function StudentRegister() {
             return;
           }
 
+          // Recover a newly created Free Lifetime account if the
+          // previous activation request did not complete.
+          if (existingStudent.registrationType === "free_lifetime") {
+            await activateFreeMembership(
+              currentUser.uid,
+              String(existingStudent.cardNumber || "SBC"),
+              cleanedMobile
+            );
+            return;
+          }
+
           const paymentPending =
-            existingStatus === "pending_payment" ||
-            existingPaymentStatus === "pending" ||
+            existingStatus === "pending_payment" &&
+            existingPaymentStatus === "pending" &&
             existingMembershipStatus === "pending_payment";
 
           const alreadyPaid =
@@ -918,19 +964,14 @@ export default function StudentRegister() {
 
           if (paymentPending && !alreadyPaid) {
             const existingCardNumber = String(
-              existingStudent.cardNumber || ""
+              existingStudent.cardNumber || "SBC"
             );
 
-            setRegisteredUid(currentUser.uid);
-            setRegisteredCardNumber(existingCardNumber || "SBC");
-            setRegisteredMobile(cleanedMobile);
-            setOtpSent(false);
-            setOtpVerified(false);
-            confirmationResultRef.current = null;
-            resetRecaptcha();
-
-            alert(
-              "Your previous registration was found. You can retry the ₹199 membership payment now."
+            setRegisteredCardNumber(existingCardNumber);
+            await activateFreeMembership(
+              currentUser.uid,
+              existingCardNumber,
+              cleanedMobile
             );
             return;
           }
@@ -1170,7 +1211,10 @@ export default function StudentRegister() {
               "pending_payment",
 
             membershipPlan:
-              "1_year",
+              "lifetime_free",
+
+            registrationType:
+              "free_lifetime",
 
             status:
               "pending_payment",
@@ -1202,10 +1246,6 @@ export default function StudentRegister() {
 
             paymentStatus:
               "pending",
-            paymentAmount:
-              199,
-            paymentCurrency:
-              "INR",
 
             // Student policy consent evidence
             termsAccepted: true,
@@ -1224,25 +1264,12 @@ export default function StudentRegister() {
           uid
         );
 
-        /*
-         * ======================================================
-         * HAND OVER TO PAYMENT
-         * ======================================================
-         *
-         * The account exists but is unpaid, and the Firebase
-         * session stays signed in. Showing the payment step now
-         * lets the student pay, and lets them sign back in later
-         * to finish if they close the tab.
-         */
-
-        confirmationResultRef.current =
-          null;
-
+        confirmationResultRef.current = null;
         resetRecaptcha();
 
-        setRegisteredUid(uid);
-        setRegisteredCardNumber(cardNumber);
-        setRegisteredMobile(cleanedMobile);
+        // The backend verifies the Firebase ID token and activates
+        // the Free Lifetime membership. Never activate it in the client.
+        await activateFreeMembership(uid, cardNumber, cleanedMobile);
       } catch (error: any) {
         console.error(
           "Student registration error:",
@@ -1319,8 +1346,8 @@ export default function StudentRegister() {
           </h1>
 
           <p className="mt-3 text-sm leading-6 text-slate-600">
-            Your ₹199 payment is confirmed and your membership is
-            active for one year.
+            Your SBC Free Membership is active. You can now
+            access your student benefits.
           </p>
 
           <div className="mt-5 rounded-2xl border border-slate-200 bg-[#f8fafc] p-4">
@@ -1339,56 +1366,6 @@ export default function StudentRegister() {
           >
             Go to Dashboard →
           </button>
-        </section>
-      </main>
-    );
-  }
-
-  /*
-   * Account created, membership fee still outstanding.
-   *
-   * The student can complete the PhonePe membership payment from here.
-   * The backend verifies payment before activating membership.
-   */
-  if (registeredUid) {
-    return (
-      <main className="flex min-h-screen w-full items-center justify-center bg-slate-950 px-5 py-10 text-white">
-        <section className="w-full max-w-xl rounded-[2rem] border border-white/10 bg-white/[0.06] p-6 shadow-2xl backdrop-blur-xl sm:p-8">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white/45">
-            Student Benefit Card
-          </p>
-
-          <h1 className="mt-2 text-3xl font-bold tracking-tight">
-            Last step — pay ₹199
-          </h1>
-
-          <p className="mt-2 text-sm leading-6 text-white/60">
-            Your SBC account is created. Your membership activates as
-            soon as your payment is confirmed.
-          </p>
-
-          <div className="mt-5 rounded-2xl border border-white/10 bg-black/20 p-4">
-            <p className="text-xs uppercase tracking-wider text-white/45">
-              Your SBC Card Number
-            </p>
-            <p className="mt-1 text-lg font-bold tracking-wide">
-              {registeredCardNumber}
-            </p>
-          </div>
-
-          <div className="mt-6">
-            <MembershipPayment
-              uid={registeredUid}
-              mode="registration"
-              registeredMobile={registeredMobile}
-              onActivated={() => setMembershipActivated(true)}
-            />
-          </div>
-
-          <p className="mt-6 text-center text-xs leading-5 text-white/35">
-            Closing this page will not lose your payment. You can sign in
-            again with your mobile number and password to finish.
-          </p>
         </section>
       </main>
     );
@@ -1623,9 +1600,9 @@ export default function StudentRegister() {
                       🎁 Referral Applied
                     </p>
                     <p className="mt-1 text-xs leading-5 text-emerald-700/80">
-                      You joined SBC using a referral link. Your friend&apos;s
-                      referral will be counted after you successfully complete
-                      the required SBC payment.
+                      You joined SBC using a referral link. Your friend will
+                      receive referral credit after your membership is
+                      successfully activated and eligibility is verified.
                     </p>
                     <p className="mt-2 text-[11px] font-black uppercase tracking-wider text-emerald-800">
                       Referral Code: {referralCode}
@@ -1904,28 +1881,6 @@ export default function StudentRegister() {
                   </div>
 
                 </div>
-
-                {/* PAYMENT NOTE */}
-
-                {otpVerified && (
-                  <div className="rounded-xl border border-[#d4af37]/25 bg-[#fffdf5] p-3 sm:rounded-2xl sm:p-4">
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-black text-[#07111f]">
-                          SBC Membership Fee
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          Payable on the next step. Secure payment by
-                          PhonePe.
-                        </p>
-                      </div>
-
-                      <div className="shrink-0 text-lg font-black text-[#8a680c] sm:text-xl">
-                        ₹199
-                      </div>
-                    </div>
-                  </div>
-                )}
 
                 {/* STUDENT TERMS CONSENT */}
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">

@@ -392,20 +392,20 @@ export default function Home() {
         <div className="mx-auto w-full max-w-[1400px]">
           <div className="text-center">
             <p className="text-xs font-black uppercase tracking-[.2em] text-[#1557d6]">
-              SIMPLE YEARLY MEMBERSHIP
+              FREE MEMBERSHIP
             </p>
             <h2 className="mt-3 text-3xl font-black sm:text-4xl">
               Choose Your Student Benefit Card
             </h2>
             <p className="mt-3 text-sm text-slate-600">
-              Membership validity: one year from activation.
+              Join SBC with Free Membership. No student membership fee.
             </p>
           </div>
           <div className="mt-7 grid grid-cols-1 gap-5">
             <div className="w-full rounded-3xl border border-blue-100 bg-blue-50/50 p-6 text-center sm:p-8 lg:p-10">
               <h3 className="text-xl font-black">Student Membership</h3>
-              <p className="mt-4 text-4xl font-black text-[#1557d6]">₹199</p>
-              <p className="mt-2 text-sm font-semibold text-slate-600">Valid for 1 year</p>
+              <p className="mt-4 text-4xl font-black text-[#1557d6]">FREE</p>
+              <p className="mt-2 text-sm font-semibold text-slate-600">FREE MEMBERSHIP</p>
               <p className="mt-3 text-sm text-slate-600">
                 Access eligible student offers and partner benefits with your Student Benefit Card.
               </p>

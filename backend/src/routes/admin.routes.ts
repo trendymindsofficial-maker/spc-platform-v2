@@ -451,3 +451,74 @@ adminRouter.patch(
     res.json({ success: true });
   })
 );
+
+/*
+|--------------------------------------------------------------------------
+| GET /api/admin/premium-settings
+| PUT /api/admin/premium-settings
+|--------------------------------------------------------------------------
+| Admin-only outlet premium discount configuration.
+*/
+
+adminRouter.get(
+  "/premium-settings",
+  requireAdmin,
+  asyncHandler(async (_req, res) => {
+    const snapshot = await getDb().collection("outletPremiumSettings").get();
+
+    res.json({
+      success: true,
+      settings: snapshot.docs.map((item) => ({
+        businessId: item.id,
+        ...item.data(),
+      })),
+    });
+  })
+);
+
+adminRouter.put(
+  "/premium-settings",
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const adminUid = currentUser(req).uid;
+    const businessId = readString(req.body?.businessId);
+    const enabled = req.body?.enabled;
+    const extraDiscountPercent = Number(req.body?.extraDiscountPercent);
+
+    if (!businessId || typeof enabled !== "boolean") {
+      throw badRequest("Business ID and Premium enabled status are required.");
+    }
+
+    if (![5, 10].includes(extraDiscountPercent)) {
+      throw badRequest("Premium extra discount must be either 5% or 10%.");
+    }
+
+    const db = getDb();
+    const businessSnap = await db.collection("businesses").doc(businessId).get();
+
+    if (!businessSnap.exists) {
+      throw new ApiError(404, "Business outlet was not found.");
+    }
+
+    const business = businessSnap.data() || {};
+    if (String(business.status || "").toLowerCase() !== "approved") {
+      throw badRequest("Premium settings can only be changed for approved outlets.");
+    }
+
+    await db.collection("outletPremiumSettings").doc(businessId).set(
+      {
+        businessId,
+        enabled,
+        baseDiscountPercent: 10,
+        extraDiscountPercent,
+        unlockAmount: 39,
+        validityDays: 30,
+        updatedBy: adminUid,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    res.json({ success: true, businessId, enabled, extraDiscountPercent });
+  })
+);

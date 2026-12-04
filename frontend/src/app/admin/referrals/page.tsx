@@ -26,7 +26,6 @@ type Student = {
   referralPaymentStatus?: string;
   successfulReferrals?: number;
   pendingReferrals?: number;
-  referralRewardUnlocked?: boolean;
 
   membershipStatus?: string;
   membershipStartDate?: unknown;
@@ -52,6 +51,7 @@ type ReferralRow = {
   referrer: Student | null;
   referred: Student;
   referralCode: string;
+  duplicateReferrer: boolean;
 };
 
 function toDate(value: unknown): Date | null {
@@ -167,12 +167,14 @@ export default function AdminReferralsPage() {
   }, []);
 
   const studentsByReferralCode = useMemo(() => {
-    const map = new Map<string, Student>();
+    const map = new Map<string, Student[]>();
 
     for (const student of students) {
       const code = String(student.referralCode || "").trim().toUpperCase();
       if (code) {
-        map.set(code, student);
+        const matches = map.get(code) || [];
+        matches.push(student);
+        map.set(code, matches);
       }
     }
 
@@ -187,8 +189,15 @@ export default function AdminReferralsPage() {
           .trim()
           .toUpperCase();
 
+        const matchingReferrers =
+          studentsByReferralCode.get(referralCode) || [];
+
         return {
-          referrer: studentsByReferralCode.get(referralCode) || null,
+          referrer:
+            matchingReferrers.length === 1
+              ? matchingReferrers[0]
+              : null,
+          duplicateReferrer: matchingReferrers.length > 1,
           referred,
           referralCode,
         };
@@ -236,17 +245,24 @@ export default function AdminReferralsPage() {
 
   const successfulCount = useMemo(() => {
     return referralRows.filter(
-      ({ referred }) =>
-        String(referred.referralPaymentStatus || "").toLowerCase() ===
-          "success" ||
-        String(referred.paymentStatus || "").toLowerCase() === "paid"
+      ({ referred }) => {
+        const referralStatus = String(
+          referred.referralPaymentStatus || ""
+        ).toLowerCase();
+
+        return (
+          referralStatus === "success" ||
+          referralStatus === "free_membership_success" ||
+          String(referred.paymentStatus || "").toLowerCase() === "paid"
+        );
+      }
     ).length;
   }, [referralRows]);
 
-  const rewardsUnlocked = useMemo(() => {
+  const freeFoodRewardsEarned = useMemo(() => {
     return students.reduce((total, student) => {
-      const count = Number(student.successfulReferrals || 0);
-      return total + Math.floor(count / 10);
+      const count = Math.max(0, Number(student.successfulReferrals || 0));
+      return total + Math.floor(count / 100);
     }, 0);
   }, [students]);
 
@@ -260,14 +276,12 @@ export default function AdminReferralsPage() {
         ["Course", selected.course],
         ["Year", selected.year],
         ["Account Status", selected.status],
-        ["Points", selected.points],
         ["Referral Code", selected.referralCode],
         ["Referred By Code", selected.referredBy],
         ["Referral Status", selected.referralStatus],
         ["Referral Payment Status", selected.referralPaymentStatus],
         ["Successful Referrals", selected.successfulReferrals],
         ["Pending Referrals", selected.pendingReferrals],
-        ["Referral Reward Unlocked", selected.referralRewardUnlocked],
         ["Membership Status", selected.membershipStatus],
         ["Membership Plan", selected.membershipPlan],
         ["Membership Start", selected.membershipStartDate],
@@ -287,11 +301,16 @@ export default function AdminReferralsPage() {
       ]
     : [];
 
-  const selectedReferrer = selected
+  const selectedReferrerMatches = selected
     ? studentsByReferralCode.get(
         String(selected.referredBy || "").trim().toUpperCase()
-      ) || null
-    : null;
+      ) || []
+    : [];
+
+  const selectedReferrer =
+    selectedReferrerMatches.length === 1
+      ? selectedReferrerMatches[0]
+      : null;
 
   const selectedReferredStudents = selected
     ? students.filter(
@@ -346,7 +365,7 @@ export default function AdminReferralsPage() {
 
             <div className="rounded-3xl bg-white p-6 shadow-[0_18px_55px_rgba(7,17,31,0.08)]">
               <p className="text-sm font-bold text-slate-500">
-                Successful Paid Referrals
+                Successful Referrals
               </p>
               <p className="mt-3 text-4xl font-black text-emerald-600">
                 {loading ? "..." : successfulCount}
@@ -355,13 +374,13 @@ export default function AdminReferralsPage() {
 
             <div className="rounded-3xl border-2 border-[#d4af37]/30 bg-gradient-to-br from-[#fffdf5] to-[#f7f1dd] p-6 shadow-[0_18px_55px_rgba(7,17,31,0.08)]">
               <p className="text-sm font-bold text-[#8a680c]">
-                Rewards Unlocked
+                Free Food Rewards Earned
               </p>
               <p className="mt-3 text-4xl font-black text-[#07111f]">
-                {loading ? "..." : `₹${rewardsUnlocked * 250}`}
+                {loading ? "..." : freeFoodRewardsEarned}
               </p>
               <p className="mt-1 text-xs font-bold text-slate-500">
-                Based on 10 successful referrals per ₹250 reward
+                1 reward for every 100 successful referrals
               </p>
             </div>
           </div>
@@ -420,11 +439,16 @@ export default function AdminReferralsPage() {
 
                   <tbody className="divide-y divide-black/5">
                     {filteredRows.map(
-                      ({ referrer, referred, referralCode }) => {
+                      ({ referrer, referred, referralCode, duplicateReferrer }) => {
+                        const referralPaymentStatus = String(
+                          referred.referralPaymentStatus || ""
+                        ).toLowerCase();
+
+                        const freeMembership =
+                          referralPaymentStatus === "free_membership_success";
+
                         const paid =
-                          String(
-                            referred.referralPaymentStatus || ""
-                          ).toLowerCase() === "success" ||
+                          referralPaymentStatus === "success" ||
                           String(referred.paymentStatus || "").toLowerCase() ===
                             "paid";
 
@@ -439,15 +463,19 @@ export default function AdminReferralsPage() {
                                   referrer && setSelected(referrer)
                                 }
                                 className="text-left"
-                                disabled={!referrer}
+                                disabled={!referrer || duplicateReferrer}
                               >
                                 <p className="font-black text-[#07111f]">
-                                  {referrer?.fullName || "Referrer not found"}
+                                  {duplicateReferrer
+                                    ? "Duplicate Referral Code"
+                                    : referrer?.fullName || "Referrer not found"}
                                 </p>
                                 <p className="mt-1 text-xs font-bold text-[#8a680c]">
-                                  {referrer?.cardNumber
-                                    ? `(${referrer.cardNumber})`
-                                    : "No SBC Number"}
+                                  {duplicateReferrer
+                                    ? "Multiple students share this code"
+                                    : referrer?.cardNumber
+                                      ? `(${referrer.cardNumber})`
+                                      : "No SBC Number"}
                                 </p>
                               </button>
                             </td>
@@ -479,12 +507,16 @@ export default function AdminReferralsPage() {
                             <td className="px-4 py-5 align-top">
                               <span
                                 className={`rounded-full px-3 py-1 text-xs font-black ${
-                                  paid
+                                  paid || freeMembership
                                     ? "bg-emerald-50 text-emerald-700"
                                     : "bg-amber-50 text-amber-700"
                                 }`}
                               >
-                                {paid ? "₹199 Paid" : "Pending"}
+                                {freeMembership
+                                  ? "Free Membership"
+                                  : paid
+                                    ? "₹199 Paid"
+                                    : "Pending"}
                               </span>
                             </td>
 

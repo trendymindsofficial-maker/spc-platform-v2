@@ -1,11 +1,9 @@
 import { Router } from "express";
 import { FieldValue } from "firebase-admin/firestore";
 
-import {
-  REFERRAL_REWARD_STEP,
-  referralTotalEarned,
-} from "../config/constants";
-import { getDb } from "../lib/firebase-admin";
+import { getAdminAuth, getDb } from "../lib/firebase-admin";
+import { toDate } from "../lib/dates";
+import { isValidIndianMobile, normalizeMobile } from "../lib/mobile";
 import {
   asyncHandler,
   badRequest,
@@ -35,10 +33,83 @@ export const referralRouter = Router();
 |
 */
 
-function isPaidActiveStudent(data: Record<string, unknown>): boolean {
-  return (
+async function isReferralEligibleStudent(
+  uid: string,
+  data: Record<string, unknown>
+): Promise<boolean> {
+  const active =
     String(data.status || "").toLowerCase() === "active" &&
-    String(data.paymentStatus || "").toLowerCase() === "paid"
+    String(data.membershipStatus || "").toLowerCase() === "active";
+
+  if (!active) return false;
+
+  // Verify the actual Firebase Auth phone number, not the client-written
+  // phoneVerified field in Firestore.
+  let authUser;
+  try {
+    authUser = await getAdminAuth().getUser(uid);
+  } catch (error) {
+    if ((error as { code?: string })?.code === "auth/user-not-found") {
+      return false;
+    }
+    throw error;
+  }
+
+  const authMobile = normalizeMobile(authUser.phoneNumber);
+  const studentMobile = normalizeMobile(data.mobile);
+
+  if (
+    !isValidIndianMobile(authMobile) ||
+    !isValidIndianMobile(studentMobile) ||
+    authMobile !== studentMobile
+  ) {
+    return false;
+  }
+
+  const membershipCycleId = String(data.membershipCycleId || "").trim();
+
+  const verifiedFreeMembership =
+    String(data.membershipType || "").toLowerCase() === "free_lifetime" &&
+    String(data.paymentStatus || "").toLowerCase() === "free" &&
+    String(data.membershipActivationSource || "") === "server_verified_registration" &&
+    Boolean(data.freeMembershipActivatedAt) &&
+    Boolean(membershipCycleId);
+
+  if (verifiedFreeMembership) return true;
+
+  const expiry = toDate(data.membershipExpiryDate);
+  const paymentId = String(data.phonepeTransactionId || "").trim();
+  const orderId = String(data.phonepeMerchantOrderId || "").trim();
+
+  if (
+    String(data.paymentStatus || "").toLowerCase() !== "paid" ||
+    !membershipCycleId ||
+    !expiry ||
+    expiry.getTime() <= Date.now() ||
+    !paymentId ||
+    !orderId
+  ) {
+    return false;
+  }
+
+  // Confirm the matching server-verified PhonePe payment record.
+  const paymentSnap = await getDb()
+    .collection("membershipPayments")
+    .doc(paymentId)
+    .get();
+
+  if (!paymentSnap.exists) return false;
+
+  const payment = paymentSnap.data() || {};
+
+  return (
+    String(payment.uid || "") === uid &&
+    String(payment.status || "").toLowerCase() === "paid" &&
+    String(payment.paymentProvider || "").toLowerCase() === "phonepe" &&
+    String(payment.phonepeTransactionId || "") === paymentId &&
+    String(payment.phonepeMerchantOrderId || "") === orderId &&
+    String(payment.membershipCycleId || "") === membershipCycleId &&
+    Boolean(payment.verifiedAt)
   );
 }
 
@@ -74,11 +145,15 @@ referralRouter.post(
 
     const student = studentSnap.data() || {};
 
-    if (!isPaidActiveStudent(student)) {
+    if (!(await isReferralEligibleStudent(referredUid, student))) {
       throw badRequest(
-        "Student payment is not eligible for referral credit."
+        "Student membership is not eligible for referral credit."
       );
     }
+
+    const isFreeMembership =
+      String(student.membershipType || "").toLowerCase() === "free_lifetime" &&
+      String(student.paymentStatus || "").toLowerCase() === "free";
 
     const verifiedPaymentId = String(
       student.phonepeTransactionId || ""
@@ -88,7 +163,7 @@ referralRouter.post(
       student.phonepeMerchantOrderId || ""
     ).trim();
 
-    if (!verifiedPaymentId || !verifiedOrderId) {
+    if (!isFreeMembership && (!verifiedPaymentId || !verifiedOrderId)) {
       throw badRequest("Verified payment details are missing.");
     }
 
@@ -110,6 +185,12 @@ referralRouter.post(
 
     if (referrerQuery.empty) {
       throw badRequest("Referrer not found.");
+    }
+
+    if (referrerQuery.size !== 1) {
+      throw badRequest(
+        "This referral code is duplicated. Please contact SBC support."
+      );
     }
 
     const referrerDoc = referrerQuery.docs[0];
@@ -156,10 +237,14 @@ referralRouter.post(
           referrerUid: referrerDoc.id,
           referralCode,
           status: "success",
-          paymentStatus: "paid",
-          paymentProvider: "PhonePe",
-          paymentId: verifiedPaymentId,
-          orderId: verifiedOrderId,
+          paymentStatus: isFreeMembership ? "free_membership" : "paid",
+          paymentProvider: isFreeMembership ? "SBC Free Membership" : "PhonePe",
+          ...(isFreeMembership
+            ? {}
+            : {
+                paymentId: verifiedPaymentId,
+                orderId: verifiedOrderId,
+              }),
           successfulAt: FieldValue.serverTimestamp(),
         },
         { merge: true }
@@ -169,7 +254,9 @@ referralRouter.post(
         studentRef,
         {
           referralStatus: "success",
-          referralPaymentStatus: "success",
+          referralPaymentStatus: isFreeMembership
+            ? "free_membership_success"
+            : "success",
           referralProcessedAt: FieldValue.serverTimestamp(),
         },
         { merge: true }
@@ -179,13 +266,6 @@ referralRouter.post(
         referrerDoc.ref,
         {
           successfulReferrals: next,
-          pendingReferrals: Math.max(
-            Number(referrer.pendingReferrals || 0) - 1,
-            0
-          ),
-          referralRewardUnlocked:
-            Math.floor(next / REFERRAL_REWARD_STEP) > 0,
-          referralTotalEarned: referralTotalEarned(next),
           referralUpdatedAt: FieldValue.serverTimestamp(),
         },
         { merge: true }
@@ -196,7 +276,8 @@ referralRouter.post(
       success: true,
       counted,
       successfulReferrals,
-      totalEarned: referralTotalEarned(successfulReferrals),
+      freeFoodRewardsEarned: Math.floor(Math.max(0, successfulReferrals) / 100),
+      nextRewardProgress: Math.max(0, successfulReferrals) % 100,
     });
   })
 );
@@ -244,7 +325,7 @@ referralRouter.post(
 
       const data = referred.data() || {};
 
-      if (!isPaidActiveStudent(data)) continue;
+      if (!(await isReferralEligibleStudent(referred.id, data))) continue;
 
       const referralRef = db.collection("referrals").doc(referred.id);
 
@@ -260,6 +341,16 @@ referralRouter.post(
           referralSnap.exists &&
           String(referralSnap.data()?.status || "") === "success"
         ) {
+          const existingReferrerUid = String(
+            referralSnap.data()?.referrerUid || ""
+          ).trim();
+
+          if (existingReferrerUid && existingReferrerUid !== uid) {
+            throw badRequest(
+              "This referral has already been credited to another referrer."
+            );
+          }
+
           return false;
         }
 
@@ -275,10 +366,20 @@ referralRouter.post(
             referrerUid: uid,
             referralCode: code,
             status: "success",
-            paymentStatus: "paid",
-            paymentProvider: "PhonePe",
-            paymentId: String(data.phonepeTransactionId || ""),
-            orderId: String(data.phonepeMerchantOrderId || ""),
+            paymentStatus:
+              String(data.membershipType || "").toLowerCase() === "free_lifetime"
+                ? "free_membership"
+                : "paid",
+            paymentProvider:
+              String(data.membershipType || "").toLowerCase() === "free_lifetime"
+                ? "SBC Free Membership"
+                : "PhonePe",
+            ...(String(data.membershipType || "").toLowerCase() === "free_lifetime"
+              ? {}
+              : {
+                  paymentId: String(data.phonepeTransactionId || ""),
+                  orderId: String(data.phonepeMerchantOrderId || ""),
+                }),
             successfulAt: FieldValue.serverTimestamp(),
             reconciled: true,
           },
@@ -289,7 +390,10 @@ referralRouter.post(
           referred.ref,
           {
             referralStatus: "success",
-            referralPaymentStatus: "success",
+            referralPaymentStatus:
+              String(data.membershipType || "").toLowerCase() === "free_lifetime"
+                ? "free_membership_success"
+                : "success",
             referralProcessedAt: FieldValue.serverTimestamp(),
           },
           { merge: true }
@@ -299,9 +403,6 @@ referralRouter.post(
           referrerRef,
           {
             successfulReferrals: next,
-            referralTotalEarned: referralTotalEarned(next),
-            referralRewardUnlocked:
-              Math.floor(next / REFERRAL_REWARD_STEP) > 0,
             referralUpdatedAt: FieldValue.serverTimestamp(),
           },
           { merge: true }
@@ -322,7 +423,8 @@ referralRouter.post(
       success: true,
       counted,
       successfulReferrals: successful,
-      totalEarned: referralTotalEarned(successful),
+      freeFoodRewardsEarned: Math.floor(Math.max(0, successful) / 100),
+      nextRewardProgress: Math.max(0, successful) % 100,
     });
   })
 );

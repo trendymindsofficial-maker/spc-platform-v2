@@ -32,7 +32,75 @@ service cloud.firestore {
     // STUDENTS
     // =========================
     match /students/{studentId} {
-      allow create: if isStudent(studentId);
+      allow create: if isStudent(studentId)
+        && request.auth.token.phone_number is string
+        && request.auth.token.phone_number == "+91" + request.resource.data.mobile
+        && request.resource.data.keys().hasOnly([
+          "uid",
+          "fullName",
+          "mobile",
+          "email",
+          "college",
+          "course",
+          "year",
+          "cardNumber",
+          "membershipStatus",
+          "membershipPlan",
+          "registrationType",
+          "status",
+          "phoneVerified",
+          "referralCode",
+          "referredBy",
+          "referralStatus",
+          "referralPaymentStatus",
+          "paymentStatus",
+          "termsAccepted",
+          "termsVersion",
+          "termsAcceptedAt",
+          "privacyPolicyVersion",
+          "refundPolicyVersion",
+          "createdAt"
+        ])
+        && request.resource.data.keys().hasAll([
+          "uid",
+          "fullName",
+          "mobile",
+          "email",
+          "college",
+          "course",
+          "year",
+          "cardNumber",
+          "membershipStatus",
+          "membershipPlan",
+          "registrationType",
+          "status",
+          "phoneVerified",
+          "referralCode",
+          "paymentStatus",
+          "termsAccepted",
+          "termsVersion",
+          "termsAcceptedAt",
+          "privacyPolicyVersion",
+          "refundPolicyVersion",
+          "createdAt"
+        ])
+        && request.resource.data.uid == studentId
+        && request.resource.data.membershipStatus == "pending_payment"
+        && request.resource.data.membershipPlan == "lifetime_free"
+        && request.resource.data.registrationType == "free_lifetime"
+        && request.resource.data.status == "pending_payment"
+        && request.resource.data.paymentStatus == "pending"
+        && request.resource.data.phoneVerified == true
+        && request.resource.data.termsAccepted == true
+        && request.resource.data.termsAcceptedAt == request.time
+        && request.resource.data.createdAt == request.time
+        && (
+          !("referredBy" in request.resource.data.keys())
+          || (
+            request.resource.data.referralStatus == "pending"
+            && request.resource.data.referralPaymentStatus == "pending"
+          )
+        );
 
       allow read: if isStudent(studentId) || isAdmin();
 
@@ -216,6 +284,24 @@ service cloud.firestore {
 
       allow update, delete: if isAdmin();
     }
+    // =========================
+    // STUDENT PUSH NOTIFICATION TOKENS
+    // =========================
+    match /fcmTokens/{tokenId} {
+      allow create: if signedIn()
+        && request.resource.data.studentId == request.auth.uid
+        && request.resource.data.token == tokenId
+        && request.resource.data.platform == "web";
+
+      allow update: if signedIn()
+        && resource.data.studentId == request.auth.uid
+        && request.resource.data.studentId == request.auth.uid
+        && request.resource.data.token == tokenId
+        && request.resource.data.platform == "web";
+
+      allow read, delete: if false;
+    }
+
     // =========================
     // REDEEM APPROVAL ADMINS
     // =========================

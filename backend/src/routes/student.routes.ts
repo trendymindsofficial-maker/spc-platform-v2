@@ -1,7 +1,14 @@
 import { Router } from "express";
+import { FieldValue } from "firebase-admin/firestore";
 
 import { getAdminAuth, getDb } from "../lib/firebase-admin";
-import { asyncHandler } from "../lib/http";
+import {
+  asyncHandler,
+  badRequest,
+  forbidden,
+  notFound,
+} from "../lib/http";
+import { currentUser, requireUser } from "../middleware/auth";
 import { digitsOnly, isValidIndianMobile, toE164 } from "../lib/mobile";
 
 export const studentRouter = Router();
@@ -125,5 +132,118 @@ console.log(
             : "Unable to check mobile number.",
       });
     }
+  })
+);
+
+
+/*
+|--------------------------------------------------------------------------
+| POST /api/student/activate-free-membership
+|--------------------------------------------------------------------------
+|
+| Activates a newly registered, OTP-verified lifetime-free student.
+| Trusted membership fields are written only by the backend.
+|
+*/
+
+studentRouter.post(
+  "/activate-free-membership",
+  requireUser,
+  asyncHandler(async (req, res) => {
+    const user = currentUser(req);
+    const uid = user.uid;
+
+    const verifiedPhone = digitsOnly(user.phone_number || "");
+
+    if (!verifiedPhone || verifiedPhone.length !== 10) {
+      throw forbidden("A verified Indian mobile number is required.");
+    }
+
+    const db = getDb();
+    const studentRef = db.collection("students").doc(uid);
+
+    const result = await db.runTransaction(async (tx) => {
+      const studentSnap = await tx.get(studentRef);
+
+      if (!studentSnap.exists) {
+        throw notFound("Student registration was not found.");
+      }
+
+      const student = studentSnap.data() || {};
+      const storedMobile = digitsOnly(String(student.mobile || ""));
+
+      if (storedMobile !== verifiedPhone) {
+        throw forbidden("Verified mobile number does not match this account.");
+      }
+
+      if (
+        student.membershipType === "free_lifetime" &&
+        student.membershipStatus === "active" &&
+        student.status === "active" &&
+        student.paymentStatus === "free" &&
+        student.membershipActivationSource === "server_verified_registration" &&
+        Boolean(student.freeMembershipActivatedAt) &&
+        Boolean(String(student.membershipCycleId || "").trim())
+      ) {
+        return {
+          alreadyActive: true,
+          membershipCycleId: String(student.membershipCycleId).trim(),
+        };
+      }
+
+      // Do not silently reactivate an inconsistent or partially modified
+      // Free Lifetime account.
+      if (
+        student.registrationType === "free_lifetime" &&
+        (
+          student.status === "active" ||
+          student.membershipStatus === "active" ||
+          student.membershipType === "free_lifetime"
+        )
+      ) {
+        throw forbidden(
+          "Free membership record requires support verification."
+        );
+      }
+
+
+
+      if (
+        student.status !== "pending_payment" ||
+        student.paymentStatus !== "pending" ||
+        student.membershipStatus !== "pending_payment"
+      ) {
+        throw badRequest("Student account is not in a valid activation state.");
+      }
+
+      const cycleId = `FREE_LIFETIME_${uid}`;
+
+      tx.set(studentRef, {
+        registrationType: "free_lifetime",
+        status: "active",
+        membershipStatus: "active",
+        paymentStatus: "free",
+        membershipType: "free_lifetime",
+        membershipPlan: "lifetime_free",
+        membershipCycleId: cycleId,
+        membershipStartDate: FieldValue.serverTimestamp(),
+        freeMembershipActivatedAt: FieldValue.serverTimestamp(),
+        membershipActivationSource: "server_verified_registration",
+        membershipUpdatedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+
+      return {
+        alreadyActive: false,
+        membershipCycleId: cycleId,
+      };
+    });
+
+    res.json({
+      success: true,
+      alreadyActive: result.alreadyActive,
+      membershipType: "free_lifetime",
+      membershipCycleId: result.membershipCycleId,
+    });
   })
 );

@@ -25,6 +25,10 @@ interface Offer {
   id: string;
   title?: string;
   discount?: string;
+  appliedDiscountPercent?: number;
+  baseDiscountPercent?: number;
+  extraDiscountPercent?: number;
+  premiumActive?: boolean;
   description?: string;
   category?: string;
   image?: string;
@@ -79,12 +83,6 @@ export default function StudentOffers() {
 
   const [approvedOffer, setApprovedOffer] =
     useState<Offer | null>(null);
-
-  const [approvedPoints, setApprovedPoints] =
-    useState(0);
-
-  const [approvedTotalPoints, setApprovedTotalPoints] =
-    useState(0);
 
   const [rejectedOffer, setRejectedOffer] =
     useState<Offer | null>(null);
@@ -235,34 +233,22 @@ export default function StudentOffers() {
               pendingOffer?.businessName ||
               "SBC Partner Business";
 
-            const approvedOfferData: Offer =
-              pendingOffer || {
-                id:
-                  data.offerId ||
-                  "",
-                title:
-                  data.offerTitle ||
-                  "SBC Offer",
-                discount:
-                  data.offerDiscount ||
-                  "",
-                businessId:
-                  data.businessId ||
-                  "",
-                businessName:
-                  approvedBusinessName,
-              };
+            const approvedOfferData: Offer = {
+              ...(pendingOffer || {
+                id: data.offerId || "",
+                title: data.offerTitle || "SBC Offer",
+                discount: data.offerDiscount || "",
+                businessId: data.businessId || "",
+              }),
+              businessName: approvedBusinessName,
+              appliedDiscountPercent: Number(data.appliedDiscountPercent ?? 10),
+              baseDiscountPercent: Number(data.baseDiscountPercent ?? 10),
+              extraDiscountPercent: Number(data.extraDiscountPercent ?? 0),
+              premiumActive: data.premiumActive === true,
+            };
 
             setApprovedOffer(
               approvedOfferData
-            );
-
-            setApprovedPoints(
-              Number(data.pointsAwarded || 0)
-            );
-
-            setApprovedTotalPoints(
-              Number(data.totalPoints || 0)
             );
 
             setPendingOffer(
@@ -1366,10 +1352,11 @@ const redeemMyBenefit = async () => {
     setApprovedOffer({
       ...selectedOffer,
       businessName: verifiedBusiness.businessName,
+      appliedDiscountPercent: Number(result.appliedDiscountPercent ?? 10),
+      baseDiscountPercent: Number(result.baseDiscountPercent ?? 10),
+      extraDiscountPercent: Number(result.extraDiscountPercent ?? 0),
+      premiumActive: result.premiumActive === true,
     });
-
-    setApprovedPoints(Number(result.pointsAwarded || 0));
-    setApprovedTotalPoints(Number(result.totalPoints || 0));
 
     setPendingOffer(null);
     setPendingRequestId(null);
@@ -1404,10 +1391,6 @@ const redeemMyBenefit = async () => {
       setApprovedOffer(
         null
       );
-
-      setApprovedPoints(0);
-
-      setApprovedTotalPoints(0);
 
     };
 
@@ -1999,6 +1982,16 @@ const redeemMyBenefit = async () => {
               {approvedOffer.discount && (
                 <p className="mt-0.5 text-xs font-bold text-yellow-600">
                   {approvedOffer.discount}
+                </p>
+              )}
+
+              {typeof approvedOffer.appliedDiscountPercent === "number" && (
+                <p className="mt-1 text-xs font-extrabold text-emerald-700">
+                  SBC Discount: {approvedOffer.baseDiscountPercent ?? 10}%
+                  {approvedOffer.premiumActive && approvedOffer.extraDiscountPercent
+                    ? ` + ${approvedOffer.extraDiscountPercent}% Premium`
+                    : ""}
+                  {" = "}{approvedOffer.appliedDiscountPercent}%
                 </p>
               )}
             </div>

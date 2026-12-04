@@ -120,38 +120,30 @@ export async function enableStudentNotifications() {
    * Save FCM token
    */
 
-  await setDoc(
-    doc(
-      db,
-      "fcmTokens",
-      token
-    ),
-    {
-      token,
+  console.log("SBC PUSH DEBUG: FCM token generated");
 
-      studentId:
-        user.uid,
+  try {
+    await setDoc(
+      doc(db, "fcmTokens", token),
+      {
+        token,
+        studentId: user.uid,
+        platform: "web",
+        userAgent: navigator.userAgent,
+        updatedAt: serverTimestamp(),
+        createdAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
 
-      platform:
-        "web",
-
-      userAgent:
-        navigator.userAgent,
-
-      createdAt:
-        serverTimestamp(),
-
-      updatedAt:
-        serverTimestamp(),
-    },
-    {
-      merge: true,
-    }
-  );
-
-  console.log(
-    "✅ FCM token saved to Firestore."
-  );
+    console.log("SBC PUSH DEBUG: Firestore token save SUCCESS");
+  } catch (error) {
+    console.error(
+      "SBC PUSH DEBUG: Firestore token save FAILED",
+      error
+    );
+    throw error;
+  }
 
   return token;
 }

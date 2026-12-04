@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 
 import AdminProtected from "@/components/AdminProtected";
+import { auth } from "@/lib/firebase";
+import { apiFetch } from "@/lib/api";
 import { db } from "@/lib/firebase";
 
 import {
@@ -30,6 +32,12 @@ export default function AdminBusinesses() {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+
+  const [premiumEnabled, setPremiumEnabled] = useState(false);
+  const [premiumDiscount, setPremiumDiscount] = useState<5 | 10>(5);
+  const [premiumLoading, setPremiumLoading] = useState(false);
+  const [premiumLoadFailed, setPremiumLoadFailed] = useState(false);
+  const [premiumSaving, setPremiumSaving] = useState(false);
 
   // VIEW / EDIT BUSINESS
   const [selectedBusiness, setSelectedBusiness] =
@@ -277,12 +285,102 @@ export default function AdminBusinesses() {
     setEditMobile(business.mobile || "");
     setEditCategory(business.category || "");
     setEditGoogleReviewLink(business.googleReviewLink || "");
+    setPremiumEnabled(false);
+    setPremiumDiscount(5);
+    setPremiumLoadFailed(false);
     setModalMode("edit");
+    void loadPremiumSettings(business.id);
   };
 
   const closeBusinessModal = () => {
     setSelectedBusiness(null);
     setModalMode(null);
+  };
+
+  const loadPremiumSettings = async (businessId: string) => {
+    setPremiumLoadFailed(false);
+    const user = auth.currentUser;
+
+    if (!user) {
+      setPremiumLoadFailed(true);
+      alert("Admin login required.");
+      return;
+    }
+
+    try {
+      setPremiumLoading(true);
+      const token = await user.getIdToken();
+
+      const response = await apiFetch("/api/admin/premium-settings", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || data.error || "Unable to load Premium settings.");
+      }
+
+      const setting = (data.settings || []).find(
+        (item: { businessId: string }) => item.businessId === businessId
+      );
+
+      setPremiumEnabled(Boolean(setting?.enabled));
+      setPremiumDiscount(setting?.extraDiscountPercent === 10 ? 10 : 5);
+    } catch (error) {
+      setPremiumLoadFailed(true);
+      console.error("Premium settings load error:", error);
+      alert(error instanceof Error ? error.message : "Unable to load Premium settings.");
+    } finally {
+      setPremiumLoading(false);
+    }
+  };
+
+  const savePremiumSettings = async () => {
+    if (!selectedBusiness) return;
+
+    if (String(selectedBusiness.status || "").toLowerCase() !== "approved") {
+      alert("Only approved outlets can enable Premium Unlock.");
+      return;
+    }
+
+    const user = auth.currentUser;
+
+    if (!user) {
+      alert("Admin login required.");
+      return;
+    }
+
+    try {
+      setPremiumSaving(true);
+      const token = await user.getIdToken();
+
+      const response = await apiFetch("/api/admin/premium-settings", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          businessId: selectedBusiness.id,
+          enabled: premiumEnabled,
+          extraDiscountPercent: premiumDiscount,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || data.error || "Unable to save Premium settings.");
+      }
+
+      alert("Premium settings saved successfully.");
+    } catch (error) {
+      console.error("Premium settings save error:", error);
+      alert(error instanceof Error ? error.message : "Unable to save Premium settings.");
+    } finally {
+      setPremiumSaving(false);
+    }
   };
 
   const saveBusiness = async () => {
@@ -1130,6 +1228,82 @@ export default function AdminBusinesses() {
                       <p className="mt-1 text-xs text-gray-500">
                         Use Approve / Reject buttons on the business card to change status.
                       </p>
+                    </div>
+
+                    {/* PREMIUM OUTLET SETTINGS */}
+                    <div className="space-y-4 rounded-2xl border border-[#d4af37]/40 bg-[#07111f] p-5 text-white">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <h3 className="text-lg font-extrabold text-[#f1cf63]">
+                            Premium Outlet Unlock
+                          </h3>
+                          <p className="mt-1 text-xs text-white/60">
+                            Basic 10% OFF is free. Premium adds an extra discount.
+                          </p>
+                        </div>
+                        <span className="rounded-full bg-[#d4af37]/15 px-3 py-1 text-xs font-bold text-[#f1cf63]">
+                          ₹39 / 30 days
+                        </span>
+                      </div>
+
+                      {premiumLoading ? (
+                        <p className="text-sm text-white/70">
+                          Loading Premium settings...
+                        </p>
+                      ) : (
+                        <>
+                          <label className="flex items-center justify-between gap-3 rounded-xl bg-white/5 p-3">
+                            <span>
+                              <span className="block font-semibold">Enable Premium Unlock</span>
+                              <span className="text-xs text-white/60">
+                                Allow students to unlock this outlet's extra discount.
+                              </span>
+                            </span>
+                            <input
+                              type="checkbox"
+                              checked={premiumEnabled}
+                              onChange={(e) => setPremiumEnabled(e.target.checked)}
+                              disabled={String(selectedBusiness.status || "").toLowerCase() !== "approved"}
+                              className="h-5 w-5 accent-[#d4af37]"
+                            />
+                          </label>
+
+                          <div>
+                            <label className="mb-2 block text-sm font-semibold text-white/80">
+                              Extra Premium Discount
+                            </label>
+                            <select
+                              value={premiumDiscount}
+                              onChange={(e) => setPremiumDiscount(Number(e.target.value) as 5 | 10)}
+                              disabled={String(selectedBusiness.status || "").toLowerCase() !== "approved"}
+                              className="w-full rounded-xl border border-white/15 bg-[#132238] p-3 text-white outline-none focus:border-[#d4af37]"
+                            >
+                              <option value={5}>Extra 5% OFF — Total 15%</option>
+                              <option value={10}>Extra 10% OFF — Total 20%</option>
+                            </select>
+                          </div>
+
+                          {String(selectedBusiness.status || "").toLowerCase() !== "approved" && (
+                            <p className="text-xs text-amber-300">
+                              Approve this outlet before enabling Premium Unlock.
+                            </p>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={savePremiumSettings}
+                            disabled={
+                              premiumSaving ||
+                              premiumLoading ||
+                              premiumLoadFailed ||
+                              String(selectedBusiness.status || "").toLowerCase() !== "approved"
+                            }
+                            className="w-full rounded-xl bg-[#d4af37] px-5 py-3 font-bold text-[#07111f] transition hover:bg-[#f1cf63] disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {premiumSaving ? "Saving Premium..." : "Save Premium Settings"}
+                          </button>
+                        </>
+                      )}
                     </div>
 
                     <div className="flex flex-col gap-3 sm:flex-row">

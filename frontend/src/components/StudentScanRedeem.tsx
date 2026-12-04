@@ -50,7 +50,6 @@ type ScanCoupon = {
   offerDiscount: string;
   requestedAt: string;
   status: string;
-  pointsAwarded: number;
 };
 
 const saveScanCoupon = (coupon: ScanCoupon) => {
@@ -71,8 +70,7 @@ const saveScanCoupon = (coupon: ScanCoupon) => {
 const updateScanCouponStatus = (
   studentUid: string,
   requestId: string,
-  status: string,
-  pointsAwarded = 0
+  status: string
 ) => {
   const key = `sbc_redemption_coupons_${studentUid}`;
   try {
@@ -84,7 +82,7 @@ const updateScanCouponStatus = (
       JSON.stringify(
         coupons.map((coupon: any) =>
           coupon?.requestId === requestId
-            ? { ...coupon, status, pointsAwarded: pointsAwarded || coupon.pointsAwarded || 0 }
+            ? { ...coupon, status }
             : coupon
         )
       )
@@ -115,8 +113,6 @@ const [scannerOpen, setScannerOpen] = useState(false);
   const [pendingOffer, setPendingOffer] = useState<Offer | null>(null);
   const [pendingRequestId, setPendingRequestId] = useState<string | null>(null);
   const [approvedOffer, setApprovedOffer] = useState<Offer | null>(null);
-  const [approvedPoints, setApprovedPoints] = useState(0);
-  const [approvedTotalPoints, setApprovedTotalPoints] = useState(0);
   const [rejectedOffer, setRejectedOffer] = useState<Offer | null>(null);
   const [redeemLoading, setRedeemLoading] = useState(false);
   const [showLimitPopup, setShowLimitPopup] = useState(false);
@@ -145,8 +141,7 @@ const [scannerOpen, setScannerOpen] = useState(false);
           updateScanCouponStatus(
             currentUser.uid,
             pendingRequestId,
-            status,
-            Number(data.pointsAwarded || data.lastPointsEarned || 0)
+            status
           );
         }
 
@@ -203,51 +198,7 @@ const [scannerOpen, setScannerOpen] = useState(false);
             console.error("Google review link load error:", error);
           }
 
-          // Business approval writes the exact earned and cumulative points
-          // onto redemptionRequests and studentPoints.
-          let earnedPoints = Number(
-            data.pointsAwarded ||
-            data.lastPointsEarned ||
-            0
-          );
-
-          let totalPoints = Number(
-            data.studentPointsAfterRedemption ||
-            data.totalPoints ||
-            0
-          );
-
-          try {
-            const currentUser = auth.currentUser;
-            if (currentUser) {
-              const pointsSnap = await getDoc(
-                doc(db, "studentPoints", currentUser.uid)
-              );
-
-              if (pointsSnap.exists()) {
-                const pointsData = pointsSnap.data();
-                earnedPoints = Math.max(
-                  earnedPoints,
-                  Number(
-                    pointsData.lastPointsAwarded ||
-                    pointsData.lastPointsEarned ||
-                    pointsData.pointsAwarded ||
-                    0
-                  )
-                );
-                totalPoints = Math.max(
-                  totalPoints,
-                  Number(pointsData.totalPoints || 0)
-                );
-              }
-            }
-          } catch (error) {
-            console.error("Student points load error:", error);
-          }
-
           setApprovedOffer(offer);
-          setApprovedPoints(earnedPoints);
-          setApprovedTotalPoints(totalPoints);
           setPendingOffer(null);
           setPendingRequestId(null);
           setUsageCount((current) => Math.min(current + 1, MAX_REDEMPTIONS));
@@ -582,8 +533,6 @@ const [scannerOpen, setScannerOpen] = useState(false);
     window.open(reviewLink, "_blank", "noopener,noreferrer");
 
     setApprovedOffer(null);
-    setApprovedPoints(0);
-    setApprovedTotalPoints(0);
     setBusiness(null);
     setOffers([]);
     setSelectedOffer(null);
@@ -596,8 +545,6 @@ const [scannerOpen, setScannerOpen] = useState(false);
 
   const closeApproved = () => {
     setApprovedOffer(null);
-    setApprovedPoints(0);
-    setApprovedTotalPoints(0);
     setBusiness(null);
     setOffers([]);
     setSelectedOffer(null);
@@ -800,7 +747,6 @@ const [scannerOpen, setScannerOpen] = useState(false);
           offerDiscount: String(offer.discount || ""),
           requestedAt: new Date().toISOString(),
           status: "pending",
-          pointsAwarded: 0,
         });
       } catch (storageError) {
         console.error("Unable to save scan coupon:", storageError);
@@ -974,27 +920,16 @@ const [scannerOpen, setScannerOpen] = useState(false);
             </p>
 
             <p className="mt-3 text-sm leading-6 text-slate-600">
-              Renew your SBC Membership to continue enjoying
-              student benefits.
+              You have used all 6 available redemptions at this business.
+              You can still enjoy offers at other SBC partner businesses.
             </p>
 
             <button
               type="button"
-              onClick={() => {
-                window.location.href = "/student/renew";
-              }}
-              className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[#bd912e] px-4 py-4 text-sm font-black text-white transition hover:bg-[#a87d22]"
-            >
-              <span>↻</span>
-              Renew SBC Membership
-            </button>
-
-            <button
-              type="button"
               onClick={() => setShowLimitPopup(false)}
-              className="mt-3 w-full rounded-xl py-3 text-sm font-bold text-slate-500 transition hover:bg-slate-50"
+              className="mt-6 w-full rounded-xl bg-[#bd912e] px-4 py-4 text-sm font-black text-white transition hover:bg-[#a87d22]"
             >
-              Maybe later
+              Got it
             </button>
           </div>
         </div>

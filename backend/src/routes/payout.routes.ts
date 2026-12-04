@@ -1,9 +1,7 @@
 import { Router } from "express";
-import { FieldValue } from "firebase-admin/firestore";
-
-import { MIN_PAYOUT_AMOUNT, referralTotalEarned } from "../config/constants";
+import { referralTotalEarned } from "../config/constants";
 import { getDb } from "../lib/firebase-admin";
-import { asyncHandler, badRequest, notFound, readString } from "../lib/http";
+import { asyncHandler, notFound } from "../lib/http";
 import { currentUser, requireUser } from "../middleware/auth";
 
 export const payoutRouter = Router();
@@ -97,108 +95,19 @@ payoutRouter.get(
 | POST /api/payout/request
 |--------------------------------------------------------------------------
 |
-| Creates a pending payout request and reserves the amount on the student
-| document in the same transaction, so the available balance is recomputed
-| from authoritative data rather than trusted from the browser.
+| New cash referral payouts are disabled.
+| Existing payout history and admin processing remain untouched.
 |
 */
 
 payoutRouter.post(
   "/request",
   requireUser,
-  asyncHandler(async (req, res) => {
-    const uid = currentUser(req).uid;
-
-    const amount = Math.floor(Number(req.body?.amount || 0));
-    const method = readString(req.body?.method).toLowerCase();
-
-    const upiId = readString(req.body?.upiId);
-
-    /*
-     * The student dashboard sends accountHolderName; older clients sent
-     * accountName. Both are accepted.
-     */
-    const accountName = readString(
-      req.body?.accountHolderName || req.body?.accountName
-    );
-
-    const accountNumber = readString(req.body?.accountNumber);
-    const ifsc = readString(req.body?.ifsc).toUpperCase();
-
-    if (!Number.isFinite(amount) || amount < MIN_PAYOUT_AMOUNT) {
-      throw badRequest(`Minimum payout is ₹${MIN_PAYOUT_AMOUNT}.`);
-    }
-
-    if (!["upi", "bank"].includes(method)) {
-      throw badRequest("Choose UPI or Bank Account.");
-    }
-
-    if (method === "upi" && !upiId) {
-      throw badRequest("UPI ID is required.");
-    }
-
-    if (method === "bank" && (!accountName || !accountNumber || !ifsc)) {
-      throw badRequest("Complete bank details are required.");
-    }
-
-    const db = getDb();
-
-    const studentRef = db.collection("students").doc(uid);
-    const payoutRef = db.collection("payoutRequests").doc();
-
-    let available = 0;
-
-    await db.runTransaction(async (tx) => {
-      const snap = await tx.get(studentRef);
-
-      if (!snap.exists) {
-        throw notFound("Student not found.");
-      }
-
-      const data = snap.data() || {};
-      const wallet = buildWallet(data);
-
-      available = wallet.available;
-
-      if (amount > available) {
-        throw badRequest(`Available payout balance is ₹${available}.`);
-      }
-
-      tx.set(payoutRef, {
-        uid,
-        studentName: String(data.fullName || ""),
-        studentMobile: String(data.mobile || ""),
-        amount,
-        method,
-
-        upiId: method === "upi" ? upiId : "",
-
-        /*
-         * accountName is the field the admin payout screen reads.
-         */
-        accountName: method === "bank" ? accountName : "",
-        accountNumber: method === "bank" ? accountNumber : "",
-        ifsc: method === "bank" ? ifsc : "",
-
-        status: "pending",
-        requestedAt: FieldValue.serverTimestamp(),
-      });
-
-      tx.set(
-        studentRef,
-        {
-          referralPendingPayoutAmount: wallet.pendingPayout + amount,
-          referralUpdatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
-    });
-
-    res.json({
-      success: true,
-      payoutRequestId: payoutRef.id,
-      amount,
-      availableAfterRequest: Math.max(available - amount, 0),
+  asyncHandler(async (_req, res) => {
+    res.status(410).json({
+      success: false,
+      code: "CASH_REFERRAL_PAYOUTS_DISABLED",
+      message: "Cash referral payouts are no longer available.",
     });
   })
 );

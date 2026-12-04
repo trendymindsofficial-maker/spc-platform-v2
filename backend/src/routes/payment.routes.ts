@@ -7,8 +7,15 @@ import {
   MEMBERSHIP_AMOUNT,
   MEMBERSHIP_AMOUNT_PAISE,
   MEMBERSHIP_PLAN,
+  OUTLET_UNLOCK_AMOUNT,
+  OUTLET_UNLOCK_AMOUNT_PAISE,
+  OUTLET_UNLOCK_VALIDITY_DAYS,
 } from "../config/constants";
-import { APP_PUBLIC_URL } from "../config/env";
+import {
+  APP_PUBLIC_URL,
+  PHONEPE_WEBHOOK_USERNAME,
+  PHONEPE_WEBHOOK_PASSWORD,
+} from "../config/env";
 import { toDate } from "../lib/dates";
 import { getDb } from "../lib/firebase-admin";
 import {
@@ -19,8 +26,51 @@ import {
   readString,
 } from "../lib/http";
 import { grantMembership } from "../lib/membership";
+import { grantOutletUnlock } from "../lib/outletUnlock";
 import { getPhonePeClient } from "../lib/phonepe";
 import { currentUser, requireUser } from "../middleware/auth";
+
+type PhonePePaymentDetailLike = {
+  state?: unknown;
+  amount?: unknown;
+  transactionId?: unknown;
+};
+
+function getUniqueCompletedPhonePeTransaction(
+  paymentDetails: unknown,
+  expectedAmountPaise: number = MEMBERSHIP_AMOUNT_PAISE
+): string {
+  const details = Array.isArray(paymentDetails) ? paymentDetails : [];
+
+  const eligible = details.filter(
+    (payment): payment is PhonePePaymentDetailLike => {
+      if (!payment || typeof payment !== "object") return false;
+
+      const detail = payment as PhonePePaymentDetailLike;
+
+      return (
+        String(detail.state || "").toUpperCase() === "COMPLETED" &&
+        Number(detail.amount) === expectedAmountPaise &&
+        Boolean(String(detail.transactionId || "").trim())
+      );
+    }
+  );
+
+  const uniqueTransactions = [
+    ...new Set(
+      eligible.map((payment) => String(payment.transactionId).trim())
+    ),
+  ];
+
+  if (uniqueTransactions.length !== 1) {
+    throw new ApiError(
+      409,
+      "PhonePe completed transaction could not be uniquely verified."
+    );
+  }
+
+  return uniqueTransactions[0];
+}
 
 export const paymentRouter = Router();
 
@@ -49,12 +99,27 @@ paymentRouter.get(
     const expiry = toDate(student.membershipExpiryDate);
     const start = toDate(student.membershipStartDate);
 
+    const isVerifiedFreeLifetime =
+      student.registrationType === "free_lifetime" &&
+      student.membershipType === "free_lifetime" &&
+      student.membershipPlan === "lifetime_free" &&
+      student.status === "active" &&
+      student.membershipStatus === "active" &&
+      student.paymentStatus === "free" &&
+      student.membershipActivationSource === "server_verified_registration" &&
+      Boolean(student.freeMembershipActivatedAt) &&
+      Boolean(String(student.membershipCycleId || "").trim());
+
+    const membershipActive =
+      isVerifiedFreeLifetime ||
+      (!!expiry && expiry.getTime() > Date.now());
+
     res.json({
       success: true,
       paid: String(student.paymentStatus || "").toLowerCase() === "paid",
       status: String(student.status || ""),
       membershipStatus: String(student.membershipStatus || ""),
-      membershipActive: !!expiry && expiry.getTime() > Date.now(),
+      membershipActive,
       membershipStartDate: start?.toISOString() || null,
       membershipExpiryDate: expiry?.toISOString() || null,
       cardNumber: String(student.cardNumber || ""),
@@ -151,6 +216,151 @@ paymentRouter.post(
 );
 
 paymentRouter.post(
+  "/outlet-unlock/create-order",
+  requireUser,
+  asyncHandler(async (req, res) => {
+    const uid = currentUser(req).uid;
+    const businessId = readString(req.body?.businessId);
+
+    if (!businessId) {
+      throw badRequest("Business outlet is required.");
+    }
+
+    const db = getDb();
+    const studentRef = db.collection("students").doc(uid);
+    const businessRef = db.collection("businesses").doc(businessId);
+    const settingsRef = db.collection("outletPremiumSettings").doc(businessId);
+
+    const [studentSnap, businessSnap, settingsSnap] = await Promise.all([
+      studentRef.get(),
+      businessRef.get(),
+      settingsRef.get(),
+    ]);
+
+    if (!studentSnap.exists) {
+      throw notFound("Student account was not found.");
+    }
+    if (!businessSnap.exists) {
+      throw notFound("Business outlet was not found.");
+    }
+
+    const student = studentSnap.data() || {};
+    const business = businessSnap.data() || {};
+    const settings = settingsSnap.data() || {};
+
+    const isVerifiedFreeLifetime =
+      student.registrationType === "free_lifetime" &&
+      student.membershipType === "free_lifetime" &&
+      student.membershipPlan === "lifetime_free" &&
+      student.status === "active" &&
+      student.membershipStatus === "active" &&
+      student.paymentStatus === "free" &&
+      student.membershipActivationSource === "server_verified_registration" &&
+      Boolean(student.freeMembershipActivatedAt) &&
+      Boolean(String(student.membershipCycleId || "").trim());
+
+    const membershipExpiry = toDate(student.membershipExpiryDate);
+    const isActivePaidMembership =
+      student.status === "active" &&
+      student.membershipStatus === "active" &&
+      student.paymentStatus === "paid" &&
+      Boolean(String(student.membershipCycleId || "").trim()) &&
+      Boolean(membershipExpiry) &&
+      membershipExpiry!.getTime() > Date.now();
+
+    if (!isVerifiedFreeLifetime && !isActivePaidMembership) {
+      throw new ApiError(
+        403,
+        "An active SBC membership is required to unlock this outlet.",
+        "MEMBERSHIP_EXPIRED"
+      );
+    }
+
+    if (String(business.status || "").toLowerCase() !== "approved") {
+      throw badRequest("Premium unlock is available only for approved outlets.");
+    }
+
+    if (
+      settings.enabled !== true ||
+      ![5, 10].includes(Number(settings.extraDiscountPercent))
+    ) {
+      throw badRequest("Premium unlock is not currently available for this outlet.");
+    }
+
+    const merchantOrderId = `SBCU${Date.now()}${crypto
+      .randomBytes(8)
+      .toString("hex")}`;
+
+    const returnUrl = new URL("/student/offers", APP_PUBLIC_URL);
+    returnUrl.searchParams.set("outletUnlockOrderId", merchantOrderId);
+    returnUrl.searchParams.set("businessId", businessId);
+
+    const orderRef = db.collection("outletUnlockOrders").doc(merchantOrderId);
+
+    await orderRef.set({
+      uid,
+      businessId,
+      merchantOrderId,
+      amount: OUTLET_UNLOCK_AMOUNT,
+      amountPaise: OUTLET_UNLOCK_AMOUNT_PAISE,
+      currency: "INR",
+      purpose: "outlet_unlock",
+      extraDiscountPercent: Number(settings.extraDiscountPercent),
+      validityDays: OUTLET_UNLOCK_VALIDITY_DAYS,
+      status: "initiated",
+      provider: "PhonePe",
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    try {
+      const payRequest = (
+        await import("@phonepe-pg/pg-sdk-node")
+      ).StandardCheckoutPayRequest.builder()
+        .merchantOrderId(merchantOrderId)
+        .amount(OUTLET_UNLOCK_AMOUNT_PAISE)
+        .redirectUrl(returnUrl.toString())
+        .message("SBC Premium outlet unlock")
+        .expireAfter(900)
+        .build();
+
+      const phonePeResponse = await getPhonePeClient().pay(payRequest);
+
+      if (!phonePeResponse.redirectUrl) {
+        throw new Error("PhonePe did not return a checkout URL.");
+      }
+
+      await orderRef.set(
+        {
+          status: "pending",
+          phonepeOrderId: phonePeResponse.orderId,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      res.json({
+        success: true,
+        merchantOrderId,
+        businessId,
+        amount: OUTLET_UNLOCK_AMOUNT,
+        currency: "INR",
+        redirectUrl: phonePeResponse.redirectUrl,
+      });
+    } catch (error) {
+      await orderRef.set(
+        {
+          status: "initiation_failed",
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      throw error;
+    }
+  })
+);
+
+paymentRouter.post(
   "/verify",
   requireUser,
   asyncHandler(async (req, res) => {
@@ -206,20 +416,9 @@ paymentRouter.post(
       throw badRequest("PhonePe payment amount does not match the SBC membership fee.");
     }
 
-    const completedPayment = Array.isArray(phonePeStatus.paymentDetails)
-      ? phonePeStatus.paymentDetails.find(
-          (payment) =>
-            String(payment.state || "").toUpperCase() === "COMPLETED" &&
-            Number(payment.amount) === MEMBERSHIP_AMOUNT_PAISE &&
-            Boolean(payment.transactionId)
-        )
-      : undefined;
-
-    if (!completedPayment) {
-      throw badRequest(
-        "A completed PhonePe transaction could not be confirmed for this order."
-      );
-    }
+    const transactionId = getUniqueCompletedPhonePeTransaction(
+      phonePeStatus.paymentDetails
+    );
 
     const studentSnap = await db.collection("students").doc(uid).get();
 
@@ -230,32 +429,383 @@ paymentRouter.post(
     const result = await grantMembership({
       uid,
       paymentProvider: "PhonePe",
-      paymentId: completedPayment.transactionId,
+      paymentId: transactionId,
       orderId: merchantOrderId,
+      providerOrderId: phonePeStatus.orderId,
       amount: MEMBERSHIP_AMOUNT,
       currency: "INR",
       source: "phonepe_status_verify",
     });
 
-    await orderRef.set(
-      {
-        status: "paid",
-        phonepeOrderId: phonePeStatus.orderId,
-        phonepeTransactionId: completedPayment.transactionId,
-        verifiedAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      },
-      { merge: true }
-    );
-
     res.json({
       success: true,
       verified: true,
-      paymentId: completedPayment.transactionId,
+      paymentId: transactionId,
       merchantOrderId,
       membershipStartDate: result.membershipStartDate,
       membershipExpiryDate: result.membershipExpiryDate,
       membershipUpdated: !result.alreadyProcessed,
+      alreadyProcessed: result.alreadyProcessed,
+    });
+  })
+);
+
+
+
+paymentRouter.post(
+  "/outlet-unlock/verify",
+  requireUser,
+  asyncHandler(async (req, res) => {
+    const uid = currentUser(req).uid;
+    const merchantOrderId = readString(req.body?.merchantOrderId);
+
+    if (!merchantOrderId || !/^SBCU[A-Za-z0-9]+$/.test(merchantOrderId)) {
+      throw badRequest("Invalid outlet unlock order reference.");
+    }
+
+    const db = getDb();
+    const orderRef = db.collection("outletUnlockOrders").doc(merchantOrderId);
+    const orderSnap = await orderRef.get();
+
+    if (!orderSnap.exists) {
+      throw notFound("Outlet unlock payment order was not found.");
+    }
+
+    const order = orderSnap.data() || {};
+
+    if (String(order.uid || "") !== uid) {
+      throw new ApiError(403, "This payment order does not belong to your account.");
+    }
+
+    if (
+      String(order.merchantOrderId || "") !== merchantOrderId ||
+      String(order.provider || "").toLowerCase() !== "phonepe" ||
+      String(order.purpose || "") !== "outlet_unlock" ||
+      Number(order.amountPaise) !== OUTLET_UNLOCK_AMOUNT_PAISE ||
+      String(order.currency || "").toUpperCase() !== "INR" ||
+      Number(order.validityDays) !== OUTLET_UNLOCK_VALIDITY_DAYS ||
+      ![5, 10].includes(Number(order.extraDiscountPercent))
+    ) {
+      throw new ApiError(409, "Outlet unlock order details do not match.");
+    }
+
+    const phonePeStatus = await getPhonePeClient().getOrderStatus(
+      merchantOrderId,
+      true
+    );
+
+    if (
+      phonePeStatus.merchantOrderId &&
+      phonePeStatus.merchantOrderId !== merchantOrderId
+    ) {
+      throw new ApiError(409, "PhonePe status merchant order mismatch.");
+    }
+
+    const orderState = String(phonePeStatus.state || "").toUpperCase();
+
+    if (orderState !== "COMPLETED") {
+      res.status(200).json({
+        success: false,
+        verified: false,
+        pending: orderState !== "FAILED" && orderState !== "DECLINED",
+        message:
+          orderState === "FAILED" || orderState === "DECLINED"
+            ? "PhonePe reports that this outlet unlock payment failed."
+            : "Outlet unlock payment is not confirmed yet. Please check again.",
+      });
+      return;
+    }
+
+    if (Number(phonePeStatus.amount) !== OUTLET_UNLOCK_AMOUNT_PAISE) {
+      throw new ApiError(409, "PhonePe payment amount does not match ₹39.");
+    }
+
+    const statusProviderOrderId = String(phonePeStatus.orderId || "").trim();
+
+    if (
+      !statusProviderOrderId ||
+      (order.phonepeOrderId &&
+        String(order.phonepeOrderId) !== statusProviderOrderId)
+    ) {
+      throw new ApiError(409, "PhonePe provider order ID mismatch.");
+    }
+
+    const transactionId = getUniqueCompletedPhonePeTransaction(
+      phonePeStatus.paymentDetails,
+      OUTLET_UNLOCK_AMOUNT_PAISE
+    );
+
+    const result = await grantOutletUnlock({
+      uid,
+      businessId: String(order.businessId || ""),
+      paymentId: transactionId,
+      orderId: merchantOrderId,
+      providerOrderId: statusProviderOrderId,
+      amount: OUTLET_UNLOCK_AMOUNT,
+      currency: "INR",
+      extraDiscountPercent: Number(order.extraDiscountPercent),
+    });
+
+    res.json({
+      success: true,
+      verified: true,
+      alreadyProcessed: result.alreadyProcessed,
+      merchantOrderId,
+      businessId: String(order.businessId || ""),
+      activatedAt: result.activatedAt,
+      expiresAt: result.expiresAt,
+      extraDiscountPercent: Number(order.extraDiscountPercent),
+      totalDiscountPercent: 10 + Number(order.extraDiscountPercent),
+    });
+  })
+);
+
+// PhonePe server-to-server payment callback.
+// The callback triggers verification; PhonePe order status remains authoritative.
+paymentRouter.post(
+  "/phonepe-webhook",
+  asyncHandler(async (req, res) => {
+    const username = String(PHONEPE_WEBHOOK_USERNAME || "").trim();
+    const password = String(PHONEPE_WEBHOOK_PASSWORD || "");
+
+    if (!username || !password) {
+      console.error("PhonePe webhook credentials are not configured.");
+      throw new ApiError(503, "PhonePe webhook is not configured.");
+    }
+
+    const authorization = String(req.get("authorization") || "").trim();
+    if (!authorization || !req.body || typeof req.body !== "object") {
+      throw badRequest("Invalid PhonePe callback.");
+    }
+
+    let callback;
+    try {
+      callback = getPhonePeClient().validateCallback(
+        username,
+        password,
+        authorization,
+        JSON.stringify(req.body)
+      );
+    } catch {
+      console.warn("PhonePe callback authentication/validation failed.");
+      throw new ApiError(401, "Invalid PhonePe callback authentication.");
+    }
+
+    const eventType = Number(callback.type);
+    const successEvents = new Set([0, 6]);
+
+    if (!successEvents.has(eventType)) {
+      res.status(200).json({ success: true, ignored: true });
+      return;
+    }
+
+    const payload = callback.payload;
+    if (!payload || String(payload.state || "").toUpperCase() !== "COMPLETED") {
+      res.status(200).json({ success: true, ignored: true });
+      return;
+    }
+
+    const callbackMerchantOrderId = String(payload.merchantOrderId || "").trim();
+    const callbackProviderOrderId = String(payload.orderId || "").trim();
+    const db = getDb();
+    let merchantOrderId = callbackMerchantOrderId;
+
+    if (merchantOrderId && !/^SBC[A-Za-z0-9]+$/.test(merchantOrderId)) {
+      throw badRequest("Invalid PhonePe merchant order reference.");
+    }
+
+    if (!merchantOrderId) {
+      if (!callbackProviderOrderId) {
+        throw badRequest("PhonePe callback does not contain an order reference.");
+      }
+      const [membershipMatches, unlockMatches] = await Promise.all([
+        db.collection("phonepeOrders")
+          .where("phonepeOrderId", "==", callbackProviderOrderId)
+          .limit(2)
+          .get(),
+        db.collection("outletUnlockOrders")
+          .where("phonepeOrderId", "==", callbackProviderOrderId)
+          .limit(2)
+          .get(),
+      ]);
+
+      const allMatches = [
+        ...membershipMatches.docs,
+        ...unlockMatches.docs,
+      ];
+
+      if (allMatches.length !== 1) {
+        throw new ApiError(409, "PhonePe callback order mapping is missing or ambiguous.");
+      }
+      merchantOrderId = allMatches[0].id;
+    }
+
+    // ₹39 outlet unlock orders use a separate collection and activation flow.
+    if (merchantOrderId.startsWith("SBCU")) {
+      const unlockOrderRef = db.collection("outletUnlockOrders").doc(merchantOrderId);
+      const unlockOrderSnap = await unlockOrderRef.get();
+
+      if (!unlockOrderSnap.exists) {
+        throw notFound("PhonePe outlet unlock order was not found.");
+      }
+
+      const unlockOrder = unlockOrderSnap.data() || {};
+      const uid = String(unlockOrder.uid || "");
+      const businessId = String(unlockOrder.businessId || "");
+      const extraDiscountPercent = Number(unlockOrder.extraDiscountPercent);
+
+      if (
+        !uid ||
+        !businessId ||
+        String(unlockOrder.merchantOrderId || "") !== merchantOrderId ||
+        String(unlockOrder.provider || "").toLowerCase() !== "phonepe" ||
+        String(unlockOrder.purpose || "") !== "outlet_unlock"
+      ) {
+        throw new ApiError(409, "PhonePe outlet unlock order identity conflict.");
+      }
+
+      if (
+        Number(unlockOrder.amountPaise) !== OUTLET_UNLOCK_AMOUNT_PAISE ||
+        String(unlockOrder.currency || "").toUpperCase() !== "INR" ||
+        Number(unlockOrder.validityDays) !== OUTLET_UNLOCK_VALIDITY_DAYS ||
+        ![5, 10].includes(extraDiscountPercent)
+      ) {
+        throw badRequest("Invalid SBC outlet unlock order amount or settings.");
+      }
+
+      if (
+        callbackProviderOrderId &&
+        String(unlockOrder.phonepeOrderId || "") !== callbackProviderOrderId
+      ) {
+        throw new ApiError(409, "PhonePe outlet unlock provider order mapping conflict.");
+      }
+
+      const unlockPhonePeStatus = await getPhonePeClient().getOrderStatus(
+        merchantOrderId,
+        true
+      );
+
+      if (
+        unlockPhonePeStatus.merchantOrderId &&
+        unlockPhonePeStatus.merchantOrderId !== merchantOrderId
+      ) {
+        throw new ApiError(409, "PhonePe status merchant order mismatch.");
+      }
+
+      if (
+        String(unlockPhonePeStatus.state || "").toUpperCase() !== "COMPLETED" ||
+        Number(unlockPhonePeStatus.amount) !== OUTLET_UNLOCK_AMOUNT_PAISE
+      ) {
+        res.status(200).json({ success: true, pending: true });
+        return;
+      }
+
+      const unlockProviderOrderId = String(unlockPhonePeStatus.orderId || "").trim();
+
+      if (
+        !unlockProviderOrderId ||
+        (callbackProviderOrderId && unlockProviderOrderId !== callbackProviderOrderId) ||
+        (unlockOrder.phonepeOrderId &&
+          String(unlockOrder.phonepeOrderId) !== unlockProviderOrderId)
+      ) {
+        throw new ApiError(409, "PhonePe outlet unlock provider order ID mismatch.");
+      }
+
+      const unlockTransactionId = getUniqueCompletedPhonePeTransaction(
+        unlockPhonePeStatus.paymentDetails,
+        OUTLET_UNLOCK_AMOUNT_PAISE
+      );
+
+      const unlockResult = await grantOutletUnlock({
+        uid,
+        businessId,
+        paymentId: unlockTransactionId,
+        orderId: merchantOrderId,
+        providerOrderId: unlockProviderOrderId,
+        amount: OUTLET_UNLOCK_AMOUNT,
+        currency: "INR",
+        extraDiscountPercent,
+      });
+
+      res.status(200).json({
+        success: true,
+        verified: true,
+        merchantOrderId,
+        businessId,
+        alreadyProcessed: unlockResult.alreadyProcessed,
+      });
+      return;
+    }
+
+    const orderRef = db.collection("phonepeOrders").doc(merchantOrderId);
+    const orderSnap = await orderRef.get();
+    if (!orderSnap.exists) {
+      throw notFound("PhonePe membership order was not found.");
+    }
+
+    const order = orderSnap.data() || {};
+    const uid = String(order.uid || "");
+    if (!uid || String(order.merchantOrderId || "") !== merchantOrderId ||
+        String(order.provider || "").toLowerCase() !== "phonepe") {
+      throw new ApiError(409, "PhonePe order identity conflict.");
+    }
+
+    if (Number(order.amountPaise) !== MEMBERSHIP_AMOUNT_PAISE ||
+        String(order.currency || "").toUpperCase() !== "INR") {
+      throw badRequest("Invalid SBC membership order amount.");
+    }
+
+    if (callbackProviderOrderId &&
+        String(order.phonepeOrderId || "") !== callbackProviderOrderId) {
+      throw new ApiError(409, "PhonePe provider order mapping conflict.");
+    }
+
+    const phonePeStatus = await getPhonePeClient().getOrderStatus(
+      merchantOrderId,
+      true
+    );
+
+    if (phonePeStatus.merchantOrderId &&
+        phonePeStatus.merchantOrderId !== merchantOrderId) {
+      throw new ApiError(409, "PhonePe status merchant order mismatch.");
+    }
+
+    if (String(phonePeStatus.state || "").toUpperCase() !== "COMPLETED" ||
+        Number(phonePeStatus.amount) !== MEMBERSHIP_AMOUNT_PAISE) {
+      res.status(200).json({ success: true, pending: true });
+      return;
+    }
+
+    const statusProviderOrderId = String(phonePeStatus.orderId || "").trim();
+    if (!statusProviderOrderId ||
+        (callbackProviderOrderId && statusProviderOrderId !== callbackProviderOrderId) ||
+        (order.phonepeOrderId && String(order.phonepeOrderId) !== statusProviderOrderId)) {
+      throw new ApiError(409, "PhonePe provider order ID mismatch.");
+    }
+
+    const transactionId = getUniqueCompletedPhonePeTransaction(
+      phonePeStatus.paymentDetails
+    );
+    const studentSnap = await db.collection("students").doc(uid).get();
+    if (!studentSnap.exists) {
+      throw notFound("Student account was not found.");
+    }
+
+    const result = await grantMembership({
+      uid,
+      paymentProvider: "PhonePe",
+      paymentId: transactionId,
+      orderId: merchantOrderId,
+      providerOrderId: statusProviderOrderId,
+      amount: MEMBERSHIP_AMOUNT,
+      currency: "INR",
+      source: "phonepe_webhook",
+    });
+
+    res.status(200).json({
+      success: true,
+      verified: true,
+      merchantOrderId,
       alreadyProcessed: result.alreadyProcessed,
     });
   })

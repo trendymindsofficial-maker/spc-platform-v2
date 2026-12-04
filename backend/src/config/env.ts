@@ -68,6 +68,13 @@ export const PHONEPE_CLIENT_VERSION = Number(
 
 export const PHONEPE_ENV = readString("PHONEPE_ENV", "SANDBOX");
 
+export const PHONEPE_WEBHOOK_USERNAME =
+  readString("PHONEPE_WEBHOOK_USERNAME");
+
+export const PHONEPE_WEBHOOK_PASSWORD =
+  readString("PHONEPE_WEBHOOK_PASSWORD");
+
+
 /*
 |--------------------------------------------------------------------------
 | Application URLs and notifications

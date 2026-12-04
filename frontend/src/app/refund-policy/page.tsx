@@ -2,14 +2,19 @@ import Link from "next/link";
 
 const sections = [
   {
-    title: "Membership Fee",
+    title: "Free Membership",
     content:
-      "The SBC membership fee is ₹199, excluding any additional charge disclosed at checkout. Please check the total amount before confirming payment.",
+      "Student registration and SBC student membership are provided at no membership fee for Free Membership. No ₹199 student membership payment is collected under this offer.",
   },
   {
-    title: "Failed Activation",
+    title: "Outlet Premium Payments",
     content:
-      "If your payment is successful but your membership is not activated, contact us with the transaction reference, payment date and registered mobile number. We will check the payment status and investigate the activation issue.",
+      "Outlet Premium is an optional paid benefit costing ₹39 per student per outlet for a 30-day validity period. If an Outlet Premium payment is debited but the benefit is not activated, contact support with the transaction reference, payment date and registered mobile number. Payment disputes, duplicate payments and refund requests will be reviewed using transaction records and applicable consumer laws.",
+  },
+  {
+    title: "Failed Premium Activation",
+    content:
+      "If an Outlet Premium payment is successful but the benefit is not activated, contact us with the transaction reference, payment date and registered mobile number. We will check the payment status and investigate the activation issue.",
   },
   {
     title: "Incorrect or Duplicate Payments",
@@ -64,8 +69,7 @@ export default function RefundPolicyPage() {
 
         <div className="space-y-4 bg-slate-50 p-4 sm:space-y-5 sm:p-8">
           <p className="text-sm leading-6 text-slate-600">
-            This policy explains how SBC reviews membership payment and refund
-            requests.
+            This policy explains how SBC reviews optional Outlet Premium payment and refund requests for Free Membership.
           </p>
 
           {sections.map((section, index) => (

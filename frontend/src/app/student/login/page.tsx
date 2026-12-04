@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { auth, db } from "@/lib/firebase";
+import { apiFetch } from "@/lib/api";
 
 import {
   RecaptchaVerifier,
@@ -105,20 +106,83 @@ export default function StudentLogin() {
       const paymentState = (student.paymentStatus || "").toLowerCase();
 
       /*
-       * An account can exist before its membership is paid for: the
-       * student document has to be created first so the PhonePe
-       * verification flow can activate the membership.
-       *
-       * Those students are not "waiting for approval" — they simply
-       * owe the fee, so send them to the payment page instead of
-       * turning them away with a misleading message.
+       * Free Lifetime accounts must be activated and verified by the backend.
+       * The client never writes trusted membership activation fields.
+       */
+      const isLegacyPendingRegistration =
+        status === "pending_payment" &&
+        paymentState === "pending" &&
+        student.membershipStatus === "pending_payment";
+
+      if (
+        student.registrationType === "free_lifetime" ||
+        isLegacyPendingRegistration
+      ) {
+        if (status === "pending_payment" || paymentState === "pending") {
+          const idToken = await userCredential.user.getIdToken();
+
+          const response = await apiFetch(
+            "/api/student/activate-free-membership",
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${idToken}`,
+              },
+              body: JSON.stringify({}),
+            }
+          );
+
+          const data = await response.json();
+
+          if (
+            !response.ok ||
+            data.success !== true ||
+            data.membershipType !== "free_lifetime" ||
+            !String(data.membershipCycleId || "").trim()
+          ) {
+            throw new Error(
+              data.error || "Unable to verify your free SBC membership."
+            );
+          }
+        }
+
+        const refreshedSnap = await getDoc(studentRef);
+
+        if (!refreshedSnap.exists()) {
+          throw new Error("Student record not found after membership verification.");
+        }
+
+        const refreshedStudent = refreshedSnap.data();
+
+        const verifiedFreeLifetime =
+          refreshedStudent.registrationType === "free_lifetime" &&
+          refreshedStudent.status === "active" &&
+          refreshedStudent.membershipStatus === "active" &&
+          refreshedStudent.membershipType === "free_lifetime" &&
+          refreshedStudent.paymentStatus === "free" &&
+          refreshedStudent.membershipActivationSource === "server_verified_registration" &&
+          Boolean(refreshedStudent.freeMembershipActivatedAt) &&
+          Boolean(String(refreshedStudent.membershipCycleId || "").trim());
+
+        if (!verifiedFreeLifetime) {
+          throw new Error(
+            "Free membership could not be verified. Please contact SBC support."
+          );
+        }
+
+        router.replace("/student/dashboard");
+        return;
+      }
+
+      /*
+       * Do not redirect students to the retired paid membership flow.
+       * Incomplete or inconsistent pending accounts need support review.
        */
       if (status === "pending_payment" || paymentState === "pending") {
         alert(
-          "Your SBC membership payment is still pending. Please complete the ₹199 payment to activate your card."
+          "Your Free Membership could not be verified. Please contact SBC support."
         );
-
-        router.replace("/student/renew");
         return;
       }
 
