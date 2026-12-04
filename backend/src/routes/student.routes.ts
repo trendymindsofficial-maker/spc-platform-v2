@@ -9,7 +9,7 @@ import {
   notFound,
 } from "../lib/http";
 import { currentUser, requireUser } from "../middleware/auth";
-import { digitsOnly, isValidIndianMobile, toE164 } from "../lib/mobile";
+import { digitsOnly, isValidIndianMobile, normalizeMobile, toE164 } from "../lib/mobile";
 
 export const studentRouter = Router();
 
@@ -153,9 +153,12 @@ studentRouter.post(
     const user = currentUser(req);
     const uid = user.uid;
 
-    const verifiedPhone = digitsOnly(user.phone_number || "");
+    // Fetch the authoritative Firebase Auth user record.
+    // Do not rely only on the phone_number claim in the ID token.
+    const authUser = await getAdminAuth().getUser(uid);
+    const verifiedPhone = normalizeMobile(authUser.phoneNumber || "");
 
-    if (!verifiedPhone || verifiedPhone.length !== 10) {
+    if (!isValidIndianMobile(verifiedPhone)) {
       throw forbidden("A verified Indian mobile number is required.");
     }
 
