@@ -1,21 +1,3 @@
-# ============================================================
-# Render blueprint for the SBC backend
-# ============================================================
-#
-# Using this file:
-#   Render Dashboard -> New -> Blueprint -> point at this repo.
-#
-# Creating the service manually instead:
-#   Root Directory  : backend
-#   Build Command   : npm ci && npm run build
-#   Start Command   : npm start
-#   Health Check    : /health
-#
-# Secrets are marked `sync: false`, so Render prompts for them rather
-# than reading them from this committed file. Never put the Firebase
-# private key or the Razorpay secret in here.
-# ============================================================
-
 services:
   - type: web
     name: sbc-backend
@@ -30,8 +12,6 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-
-      # Render sets PORT itself; the app reads whatever it provides.
 
       - key: FRONTEND_ORIGIN
         value: https://www.studentbenefitcard.com,https://studentbenefitcard.com
@@ -51,19 +31,20 @@ services:
       - key: FIREBASE_ADMIN_PRIVATE_KEY_BASE64
         sync: false
 
-      # Hosted Razorpay Payment Button id (data-payment_button_id).
-      - key: RAZORPAY_PAYMENT_BUTTON_ID
+      - key: PHONEPE_CLIENT_ID
         sync: false
 
-      # REQUIRED — the service will refuse to boot without it.
-      # Must match the secret on the Razorpay webhook pointing at
-      # https://spc-platform-v2.onrender.com/api/payment/webhook
-      - key: RAZORPAY_WEBHOOK_SECRET
+      - key: PHONEPE_CLIENT_SECRET
         sync: false
 
-      # Optional: only needed to re-enable the legacy Orders API checkout.
-      - key: RAZORPAY_KEY_ID
+      - key: PHONEPE_CLIENT_VERSION
+        value: "1"
+
+      - key: PHONEPE_ENV
         sync: false
 
-      - key: RAZORPAY_KEY_SECRET
+      - key: PHONEPE_WEBHOOK_USERNAME
+        sync: false
+
+      - key: PHONEPE_WEBHOOK_PASSWORD
         sync: false
