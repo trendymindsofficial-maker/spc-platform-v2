@@ -1937,33 +1937,91 @@ const redeemMyBenefit = async () => {
 
                 )}
 
-                {/* REDEEM */}
+                {/* PREMIUM DISCOUNT + REDEEM CONFIRMATION */}
 
                 {verifiedBusiness && (
 
-                  <div className="rounded-2xl border border-[#d4af37]/30 bg-[#fffaf0] p-5">
+                  <div className="space-y-4">
 
-                    <p className="text-sm font-bold text-yellow-700">
-                      ⚠️ Ready to Redeem
-                    </p>
+                    {discountPreviewLoading ? (
+                      <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5 text-center">
+                        <p className="font-bold text-blue-700">
+                          Verifying your membership benefits...
+                        </p>
+                      </div>
+                    ) : selectedOffer.premiumActive ? (
+                      <div className="overflow-hidden rounded-2xl border-2 border-emerald-300 bg-emerald-50">
 
-                    <p className="mt-2 text-sm text-gray-700">
-                      Your request will be sent to the business for approval.
-                    </p>
+                        <div className="bg-emerald-700 p-4 text-center text-white">
+                          <p className="text-xs font-black uppercase tracking-widest">
+                            SBC OUTLET PREMIUM
+                          </p>
+                          <h3 className="mt-1 text-2xl font-black">
+                            You are a Premium Member!
+                          </h3>
+                          <p className="mt-1 text-sm font-semibold text-emerald-100">
+                            You get an extra {selectedOffer.extraDiscountPercent}% discount at this outlet.
+                          </p>
+                          <p className="mt-3 text-5xl font-black">
+                            {selectedOffer.appliedDiscountPercent}% OFF
+                          </p>
+                        </div>
 
-                    <button
-                      onClick={
-                        redeemMyBenefit
-                      }
-                      disabled={
-                        redeemLoading
-                      }
-                      className="mt-4 w-full rounded-2xl bg-[#d4af37] py-5 text-lg font-black text-[#07111f] shadow-lg transition hover:bg-[#f1cf63] disabled:cursor-not-allowed disabled:bg-gray-400"
-                    >
-                      {redeemLoading
-                        ? "⏳ Sending Request..."
-                        : "🎁 REDEEM MY BENEFIT"}
-                    </button>
+                        <div className="space-y-3 p-5 text-sm text-gray-800">
+                          <div className="flex justify-between">
+                            <span>Base Discount</span>
+                            <strong>{selectedOffer.baseDiscountPercent}%</strong>
+                          </div>
+                          <div className="flex justify-between">
+                            <span>Premium Extra Discount</span>
+                            <strong className="text-emerald-700">
+                              +{selectedOffer.extraDiscountPercent}%
+                            </strong>
+                          </div>
+                          <div className="border-t border-emerald-200 pt-3">
+                            <div className="flex justify-between text-lg font-black text-emerald-800">
+                              <span>Total Discount</span>
+                              <span>{selectedOffer.appliedDiscountPercent}%</span>
+                            </div>
+                          </div>
+                        </div>
+
+                      </div>
+                    ) : (
+                      <div className="rounded-2xl border border-gray-200 bg-gray-50 p-4">
+                        <p className="font-bold text-gray-800">
+                          Your SBC Discount
+                        </p>
+                        <p className="mt-1 text-3xl font-black text-emerald-700">
+                          {selectedOffer.appliedDiscountPercent ?? selectedOffer.discount}
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="rounded-2xl border border-[#d4af37]/30 bg-[#fffaf0] p-5">
+
+                      <p className="text-sm font-bold text-yellow-700">
+                        ⚠️ Redeem Confirmation
+                      </p>
+
+                      <p className="mt-2 text-sm text-gray-700">
+                        {selectedOffer.premiumActive
+                          ? `Your ${selectedOffer.appliedDiscountPercent}% Premium Benefit is ready.`
+                          : "Your discount benefit is ready."}
+                        {" "}Your request will be sent to the business for approval.
+                      </p>
+
+                      <button
+                        onClick={redeemMyBenefit}
+                        disabled={redeemLoading || discountPreviewLoading}
+                        className="mt-4 w-full rounded-2xl bg-[#d4af37] py-5 text-lg font-black text-[#07111f] shadow-lg transition hover:bg-[#f1cf63] disabled:cursor-not-allowed disabled:bg-gray-400"
+                      >
+                        {redeemLoading
+                          ? "⏳ Sending Request..."
+                          : "🎁 CONFIRM & REDEEM"}
+                      </button>
+
+                    </div>
 
                   </div>
 
