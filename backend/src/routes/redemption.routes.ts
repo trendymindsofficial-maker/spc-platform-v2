@@ -6,6 +6,7 @@ import { MAX_REDEMPTIONS_PER_BUSINESS } from "../config/constants";
 import { toDate } from "../lib/dates";
 import { getDb } from "../lib/firebase-admin";
 import { getOfferDiscount } from "../lib/offerDiscount";
+import { getOutletDiscount } from "../lib/outletDiscount";
 import { ApiError, asyncHandler, badRequest, notFound, readString } from "../lib/http";
 import { currentUser, requireUser } from "../middleware/auth";
 
@@ -262,12 +263,20 @@ redemptionRouter.post(
 
       const usageNumber = currentCount + 1;
       // Validate the outlet's Premium unlock server-side in this transaction.
-      const offerDiscountResult = await getOfferDiscount(
+      const outletDiscountResult = await getOutletDiscount(
         transaction,
         uid,
-        offerId,
         businessId
       );
+
+      const offerDiscountResult = outletDiscountResult.premiumActive
+        ? outletDiscountResult
+        : await getOfferDiscount(
+            transaction,
+            uid,
+            offerId,
+            businessId
+          );
 
       const studentData = studentSnap.data() || {};
       const timestamp = FieldValue.serverTimestamp();

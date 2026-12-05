@@ -3,6 +3,7 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 
 import { getDb } from "../lib/firebase-admin";
 import { getOfferDiscount } from "../lib/offerDiscount";
+import { getOutletDiscount } from "../lib/outletDiscount";
 import { toDate } from "../lib/dates";
 import {
   asyncHandler,
@@ -584,12 +585,20 @@ redeemApprovalRouter.post(
       }
 
       // Revalidate Premium unlock at approval time using server-side records.
-      const offerDiscountResult = await getOfferDiscount(
+      const outletDiscountResult = await getOutletDiscount(
         transaction,
         studentAuthUid,
-        offerId,
         businessId
       );
+
+      const offerDiscountResult = outletDiscountResult.premiumActive
+        ? outletDiscountResult
+        : await getOfferDiscount(
+            transaction,
+            studentAuthUid,
+            offerId,
+            businessId
+          );
 
       const studentData = studentSnap.data() || {};
       const redemptionRef = db.collection("redemptions").doc();
