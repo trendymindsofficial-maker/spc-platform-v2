@@ -757,79 +757,9 @@ export default function StudentOffers() {
     async (
       studentUid: string
     ) => {
-
-      const studentIds =
-        new Set<string>();
-
-      studentIds.add(
-        studentUid
-      );
-
-      try {
-        const studentRef =
-          doc(
-            db,
-            "students",
-            studentUid
-          );
-
-        const studentSnap =
-          await getDoc(
-            studentRef
-          );
-
-        if (
-          studentSnap.exists()
-        ) {
-          studentIds.add(
-            studentSnap.id
-          );
-        }
-
-      } catch (error) {
-        console.error(
-          "Student document lookup error:",
-          error
-        );
-      }
-
-      try {
-        const studentQuery =
-          query(
-            collection(
-              db,
-              "students"
-            ),
-            where(
-              "uid",
-              "==",
-              studentUid
-            )
-          );
-
-        const studentSnap =
-          await getDocs(
-            studentQuery
-          );
-
-        studentSnap.docs.forEach(
-          (studentDoc) => {
-            studentIds.add(
-              studentDoc.id
-            );
-          }
-        );
-
-      } catch (error) {
-        console.error(
-          "Student UID query error:",
-          error
-        );
-      }
-
-      return Array.from(
-        studentIds
-      );
+      // businessStudentUsage uses Firebase Auth UID,
+      // not the Firestore student profile document ID.
+      return [studentUid];
     };
 
   /*
@@ -977,11 +907,14 @@ export default function StudentOffers() {
             } catch (error) {
 
               console.error(
-                "Business usage document error:",
+                "BUSINESS USAGE FIREBASE DEBUG:",
                 {
                   businessId,
                   studentId,
-                  error,
+                  documentPath: `businessStudentUsage/${businessId}_${studentId}`,
+                  errorCode: (error as { code?: string })?.code,
+                  errorMessage: (error as { message?: string })?.message,
+                  fullError: error,
                 }
               );
 
@@ -2007,7 +1940,13 @@ const closeOfferDetails = () => {
               cardNumber: studentCardNumber,
               businessName: verifiedBusiness.businessName || selectedOffer.businessName || "SBC Partner Business",
               offerTitle: selectedOffer.title || "SBC Offer",
-              offerDiscount: selectedOffer.discount || "",
+              offerDiscount: result.appliedDiscountPercent != null
+                ? `${Number(result.appliedDiscountPercent)}% OFF`
+                : selectedOffer.discount || "",
+              appliedDiscountPercent: result.appliedDiscountPercent ?? null,
+              baseDiscountPercent: result.baseDiscountPercent ?? null,
+              extraDiscountPercent: result.extraDiscountPercent ?? null,
+              premiumActive: Boolean(result.premiumActive),
               requestedAt: new Date().toISOString(),
               status: String(result.status || "pending"),
               redemptionId: String(result.redemptionId || ""),
@@ -2414,34 +2353,60 @@ const closeOfferDetails = () => {
                             {offer.category || "Other"}
                           </span>
 
-                          {(baseDiscount > 0 || offer.discount) && (
-                            <span className="rounded-full bg-[#fff7dc] px-2 py-1 text-[9px] font-black text-[#9a7100] sm:text-[10px]">
-                              🎁 {baseDiscount > 0 ? `${baseDiscount}% OFF` : offer.discount}
+                          {!hasPremiumOffer && (baseDiscount > 0 || offer.discount) && (
+                            <span className="rounded-full bg-emerald-50 px-2 py-1 text-[9px] font-black text-emerald-700 sm:text-[10px]">
+                              🎁 {baseDiscount > 0 ? `${baseDiscount}% OFF · FREE` : offer.discount}
                             </span>
                           )}
                         </div>
 
                         {hasPremiumOffer && (
-                          <div className="mt-2 rounded-xl border border-[#d4af37]/30 bg-[#fffaf0] p-2">
-                            {premiumStatus?.premiumActive ? (
-                              <p className="text-[10px] font-black text-emerald-700">
-                                ✓ Premium Active · {totalDiscount}% OFF
-                              </p>
-                            ) : (
-                              <>
-                                <p className="text-[10px] font-black text-[#8a680c]">
-                                  Unlock to get extra {extraDiscount}% OFF
-                                </p>
+                          <div className="mt-3 grid grid-cols-2 gap-2">
+
+                            {/* FREE BASIC DISCOUNT */}
+                            <div className="flex min-h-[122px] flex-col items-center justify-center rounded-2xl border-2 border-emerald-200 bg-[#effcf0] p-2 text-center">
+                              <span className="text-3xl font-black text-emerald-800">
+                                {baseDiscount}%
+                              </span>
+                              <span className="text-base font-black text-emerald-800">
+                                OFF · FREE
+                              </span>
+                              <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-emerald-700 px-3 py-1.5 text-[10px] font-black text-white">
+                                ✓ Basic Discount
+                              </span>
+                            </div>
+
+                            {/* OPTIONAL EXTRA DISCOUNT */}
+                            <div className="flex min-h-[122px] flex-col items-center justify-center rounded-2xl border-2 border-amber-300 bg-[#fff7df] p-2 text-center">
+                              <span className="text-3xl font-black text-[#80530a]">
+                                +{extraDiscount}%
+                              </span>
+                              <span className="text-base font-black text-[#80530a]">
+                                EXTRA OFF
+                              </span>
+
+                              {premiumStatus?.premiumActive ? (
+                                <span className="mt-2 rounded-full bg-emerald-700 px-3 py-1.5 text-[10px] font-black text-white">
+                                  ✓ UNLOCKED
+                                </span>
+                              ) : (
                                 <button
                                   type="button"
                                   disabled={unlockingOfferId !== null}
                                   onClick={() => unlockOfferPremium(offer.id)}
-                                  className="mt-2 rounded-lg bg-[#111827] px-3 py-2 text-[10px] font-black text-[#f5d778] disabled:opacity-60"
+                                  className="mt-2 rounded-full bg-[#171717] px-4 py-2 text-[10px] font-black text-[#f5d778] disabled:opacity-60"
                                 >
-                                  {unlockingOfferId === offer.id ? "Processing..." : `Unlock ₹${offer.premiumUnlockAmount || 39} · ${offer.premiumValidityDays || 30} Days`}
+                                  {unlockingOfferId === offer.id
+                                    ? "Processing..."
+                                    : `UNLOCK ₹${offer.premiumUnlockAmount || 39}`}
                                 </button>
-                              </>
-                            )}
+                              )}
+
+                              <span className="mt-1 text-[10px] font-bold text-[#80530a]">
+                                {offer.premiumValidityDays || 30} Days
+                              </span>
+                            </div>
+
                           </div>
                         )}
 

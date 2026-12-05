@@ -48,6 +48,10 @@ type ScanCoupon = {
   businessName: string;
   offerTitle: string;
   offerDiscount: string;
+  appliedDiscountPercent?: number;
+  baseDiscountPercent?: number;
+  extraDiscountPercent?: number;
+  premiumActive?: boolean;
   requestedAt: string;
   status: string;
 };
@@ -154,7 +158,9 @@ const [scannerOpen, setScannerOpen] = useState(false);
             ...(pendingOffer || {}),
             id: String(pendingOffer?.id || data.offerId || ""),
             title: String(pendingOffer?.title || data.offerTitle || "SBC Offer"),
-            discount: String(pendingOffer?.discount || data.offerDiscount || ""),
+            discount: data.appliedDiscountPercent != null
+              ? `${Number(data.appliedDiscountPercent)}% OFF`
+              : String(data.offerDiscount || pendingOffer?.discount || ""),
             businessId,
             businessName: String(
               data.businessName ||
@@ -744,9 +750,15 @@ const [scannerOpen, setScannerOpen] = useState(false);
           cardNumber,
           businessName: String(business.businessName || offer.businessName || "SBC Partner Business"),
           offerTitle: String(offer.title || "SBC Offer"),
-          offerDiscount: String(offer.discount || ""),
+          offerDiscount: result.appliedDiscountPercent != null
+            ? `${Number(result.appliedDiscountPercent)}% OFF`
+            : String(offer.discount || ""),
+          appliedDiscountPercent: result.appliedDiscountPercent ?? undefined,
+          baseDiscountPercent: result.baseDiscountPercent ?? undefined,
+          extraDiscountPercent: result.extraDiscountPercent ?? undefined,
+          premiumActive: Boolean(result.premiumActive),
           requestedAt: new Date().toISOString(),
-          status: "pending",
+          status: String(result.status || "pending").toLowerCase(),
         });
       } catch (storageError) {
         console.error("Unable to save scan coupon:", storageError);

@@ -40,6 +40,10 @@ interface RedemptionCoupon {
   businessName: string;
   offerTitle: string;
   offerDiscount: string;
+  appliedDiscountPercent?: number;
+  baseDiscountPercent?: number;
+  extraDiscountPercent?: number;
+  premiumActive?: boolean;
   requestedAt: string;
   status: string;
 }
@@ -1258,7 +1262,13 @@ export default function StudentDashboard() {
             cardNumber: String(data.studentCardNumber || student.cardNumber || ""),
             businessName: String(data.businessName || "SBC Partner Business"),
             offerTitle: String(data.offerTitle || "SBC Offer"),
-            offerDiscount: String(data.offerDiscount || ""),
+            offerDiscount: data.appliedDiscountPercent != null
+              ? `${Number(data.appliedDiscountPercent)}% OFF`
+              : String(data.offerDiscount || ""),
+            appliedDiscountPercent: Number(data.appliedDiscountPercent || 0),
+            baseDiscountPercent: Number(data.baseDiscountPercent || 0),
+            extraDiscountPercent: Number(data.extraDiscountPercent || 0),
+            premiumActive: Boolean(data.premiumActive),
             requestedAt: createdAt,
             status: String(data.status || "pending").toLowerCase(),
           };
@@ -1301,7 +1311,21 @@ export default function StudentDashboard() {
                         ...item,
                         businessName: String(data.businessName || item.businessName),
                         offerTitle: String(data.offerTitle || item.offerTitle),
-                        offerDiscount: String(data.offerDiscount || item.offerDiscount || ""),
+                        offerDiscount: data.appliedDiscountPercent != null
+                          ? `${Number(data.appliedDiscountPercent)}% OFF`
+                          : String(data.offerDiscount || item.offerDiscount || ""),
+                        appliedDiscountPercent: data.appliedDiscountPercent != null
+                          ? Number(data.appliedDiscountPercent)
+                          : item.appliedDiscountPercent,
+                        baseDiscountPercent: data.baseDiscountPercent != null
+                          ? Number(data.baseDiscountPercent)
+                          : item.baseDiscountPercent,
+                        extraDiscountPercent: data.extraDiscountPercent != null
+                          ? Number(data.extraDiscountPercent)
+                          : item.extraDiscountPercent,
+                        premiumActive: data.premiumActive != null
+                          ? Boolean(data.premiumActive)
+                          : item.premiumActive,
                         status: String(data.status || item.status || "pending").toLowerCase(),
                       }
                     : item
