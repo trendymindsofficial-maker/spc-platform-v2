@@ -78,6 +78,9 @@ export default function StudentOffers() {
   const [selectedOffer, setSelectedOffer] =
     useState<Offer | null>(null);
 
+  const [discountPreviewLoading, setDiscountPreviewLoading] =
+    useState(false);
+
   const [pendingOffer, setPendingOffer] =
     useState<Offer | null>(null);
 
@@ -162,6 +165,89 @@ export default function StudentOffers() {
     return () =>
       unsubscribe();
   }, [router]);
+
+  // Fetch the server-verified discount after the business QR is verified.
+  useEffect(() => {
+    if (!selectedOffer || !verifiedBusiness) return;
+
+    const user = auth.currentUser;
+    if (!user) return;
+
+    let cancelled = false;
+
+    const offerId = selectedOffer.id;
+    const businessId = verifiedBusiness.businessId;
+
+    const loadDiscountPreview = async () => {
+      setDiscountPreviewLoading(true);
+
+      try {
+        const idToken = await user.getIdToken();
+
+        const params = new URLSearchParams({
+          businessId,
+          offerId,
+        });
+
+        const response = await apiFetch(
+          `/api/redemption/discount-preview?${params.toString()}`,
+          {
+            method: "GET",
+            headers: {
+              Authorization: `Bearer ${idToken}`,
+            },
+          }
+        );
+
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok || !result?.success) {
+          throw new Error(
+            result?.error || "Unable to verify the discount."
+          );
+        }
+
+        if (cancelled) return;
+
+        const applied = Number(result.appliedDiscountPercent);
+        const base = Number(result.baseDiscountPercent);
+        const extra = Number(result.extraDiscountPercent);
+
+        if (
+          !Number.isFinite(applied) ||
+          !Number.isFinite(base) ||
+          !Number.isFinite(extra)
+        ) {
+          throw new Error("Invalid discount preview received.");
+        }
+
+        setSelectedOffer((current) => {
+          if (!current || current.id !== offerId) return current;
+
+          return {
+            ...current,
+            discount: `${applied}% OFF`,
+            appliedDiscountPercent: applied,
+            baseDiscountPercent: base,
+            extraDiscountPercent: extra,
+            premiumActive: result.premiumActive === true,
+          };
+        });
+      } catch (error) {
+        console.error("Discount preview error:", error);
+      } finally {
+        if (!cancelled) {
+          setDiscountPreviewLoading(false);
+        }
+      }
+    };
+
+    void loadDiscountPreview();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedOffer?.id, verifiedBusiness?.businessId]);
 
   /*
    * ==========================================

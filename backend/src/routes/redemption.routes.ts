@@ -390,6 +390,75 @@ redemptionRouter.post(
 
 /*
 |--------------------------------------------------------------------------
+| GET /api/redemption/discount-preview
+|--------------------------------------------------------------------------
+| Returns the verified discount for the authenticated student and outlet.
+| This is a preview only; redemption validates the discount again.
+*/
+redemptionRouter.get(
+  "/discount-preview",
+  requireUser,
+  asyncHandler(async (req, res) => {
+    const uid = currentUser(req).uid;
+    const businessId = readString(req.query.businessId);
+    const offerId = readString(req.query.offerId);
+
+    if (!businessId || !offerId) {
+      throw badRequest("Business and offer are required.");
+    }
+
+    const db = getDb();
+
+    const preview = await db.runTransaction(async (transaction) => {
+      const offerRef = db.collection("offers").doc(offerId);
+      const offerSnap = await transaction.get(offerRef);
+
+      if (!offerSnap.exists) {
+        throw notFound("Offer not found.");
+      }
+
+      const offer = offerSnap.data() || {};
+
+      if (
+        String(offer.status || "").toLowerCase() !== "active" ||
+        String(offer.businessId || "") !== businessId
+      ) {
+        throw new ApiError(403, "Offer is not available for this business.");
+      }
+
+      const outletResult = await getOutletDiscount(
+        transaction,
+        uid,
+        businessId
+      );
+
+      const discountResult = outletResult.premiumActive
+        ? outletResult
+        : await getOfferDiscount(
+            transaction,
+            uid,
+            offerId,
+            businessId
+          );
+
+      return {
+        appliedDiscountPercent: discountResult.totalDiscountPercent,
+        baseDiscountPercent: discountResult.baseDiscountPercent,
+        extraDiscountPercent: discountResult.extraDiscountPercent,
+        premiumActive: discountResult.premiumActive,
+      };
+    });
+
+    res.json({
+      success: true,
+      ...preview,
+    });
+  })
+);
+
+
+/*
+|--------------------------------------------------------------------------
 | GET /api/redemption/usage
 |--------------------------------------------------------------------------
 | Returns the authenticated student's usage for one business.
