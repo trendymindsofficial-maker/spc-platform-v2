@@ -386,23 +386,40 @@ export default function StudentOffers() {
               pendingOffer?.businessName ||
               "SBC Partner Business";
 
-            const approvedOfferData: Offer =
-              pendingOffer || {
-                id:
-                  data.offerId ||
-                  "",
-                title:
-                  data.offerTitle ||
-                  "SBC Offer",
-                discount:
-                  data.offerDiscount ||
-                  "",
-                businessId:
-                  data.businessId ||
-                  "",
-                businessName:
-                  approvedBusinessName,
-              };
+            const appliedDiscount = Number(
+              data.appliedDiscountPercent ??
+              data.baseDiscountPercent ??
+              pendingOffer?.totalDiscountPercent ??
+              0
+            );
+
+            const baseDiscount = Number(
+              data.baseDiscountPercent ??
+              pendingOffer?.baseDiscountPercent ??
+              appliedDiscount
+            );
+
+            const extraDiscount = Number(
+              data.extraDiscountPercent ??
+              pendingOffer?.extraDiscountPercent ??
+              0
+            );
+
+            const approvedOfferData: Offer = {
+              ...(pendingOffer || {
+                id: data.offerId || "",
+                title: data.offerTitle || "SBC Offer",
+                businessId: data.businessId || "",
+              }),
+              businessName: approvedBusinessName,
+              discount: appliedDiscount > 0
+                ? `${appliedDiscount}% OFF`
+                : pendingOffer?.discount || data.offerDiscount || "",
+              baseDiscountPercent: baseDiscount,
+              extraDiscountPercent: extraDiscount,
+              totalDiscountPercent: appliedDiscount,
+              premiumEnabled: data.premiumActive === true,
+            };
 
             setApprovedOffer(
               approvedOfferData
