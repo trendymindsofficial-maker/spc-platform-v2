@@ -28,6 +28,7 @@ interface Offer {
   appliedDiscountPercent?: number;
   baseDiscountPercent?: number;
   extraDiscountPercent?: number;
+  totalDiscountPercent?: number;
   premiumActive?: boolean;
   description?: string;
   category?: string;
@@ -81,6 +82,9 @@ export default function StudentOffers() {
   const [discountPreviewLoading, setDiscountPreviewLoading] =
     useState(false);
 
+  const [offerPremiumStatuses, setOfferPremiumStatuses] =
+    useState<Record<string, boolean>>({});
+
   const [pendingOffer, setPendingOffer] =
     useState<Offer | null>(null);
 
@@ -123,6 +127,29 @@ export default function StudentOffers() {
   const [scannerError, setScannerError] =
     useState("");
 
+  const loadOfferPremiumStatus = async () => {
+    const user = auth.currentUser;
+    if (!user) return;
+
+    const token = await user.getIdToken();
+    const response = await apiFetch("/api/payment/offer-unlock/status", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      throw new Error(result.message || result.error || "Unable to load offer Premium status.");
+    }
+
+    const mapped: Record<string, boolean> = {};
+    for (const unlock of result.unlocks || []) {
+      if (unlock.offerId) {
+        mapped[unlock.offerId] = Boolean(unlock.premiumActive);
+      }
+    }
+    setOfferPremiumStatuses(mapped);
+  };
+
   /*
    * ==========================================
    * AUTH + LOAD DATA
@@ -147,6 +174,10 @@ export default function StudentOffers() {
               loadOffers(),
               loadCategories(),
             ]);
+
+            await loadOfferPremiumStatus().catch((error) => {
+              console.error("Offer Premium status loading error:", error);
+            });
 
             await loadBusinessUsage(
               user.uid
@@ -526,6 +557,26 @@ export default function StudentOffers() {
               discount:
                 offerData.discount ||
                 "",
+
+              baseDiscountPercent: Number(
+                offerData.baseDiscountPercent ??
+                String(offerData.discount || "").match(/\d+(?:\.\d+)?/)?.[0] ??
+                0
+              ),
+
+              extraDiscountPercent: Number(offerData.extraDiscountPercent || 0),
+
+              totalDiscountPercent: Number(
+                offerData.totalDiscountPercent ??
+                (
+                  Number(
+                    offerData.baseDiscountPercent ??
+                    String(offerData.discount || "").match(/\d+(?:\.\d+)?/)?.[0] ??
+                    0
+                  ) +
+                  Number(offerData.extraDiscountPercent || 0)
+                )
+              ),
 
               description:
                 offerData.description ||
@@ -1949,28 +2000,28 @@ const redeemMyBenefit = async () => {
                           Verifying your membership benefits...
                         </p>
                       </div>
-                    ) : selectedOffer.premiumActive ? (
+                    ) : offerPremiumStatuses[selectedOffer.id] === true ? (
                       <div className="overflow-hidden rounded-2xl border-2 border-emerald-300 bg-emerald-50">
 
                         <div className="bg-emerald-700 p-4 text-center text-white">
                           <p className="text-xs font-black uppercase tracking-widest">
-                            SBC OUTLET PREMIUM
+                            SBC OFFER PREMIUM
                           </p>
                           <h3 className="mt-1 text-2xl font-black">
-                            You are a Premium Member!
+                            You unlocked this offer's Premium benefit!
                           </h3>
                           <p className="mt-1 text-sm font-semibold text-emerald-100">
-                            You get an extra {selectedOffer.extraDiscountPercent}% discount at this outlet.
+                            You get an extra {selectedOffer.extraDiscountPercent}% discount on this offer.
                           </p>
                           <p className="mt-3 text-5xl font-black">
-                            {selectedOffer.appliedDiscountPercent}% OFF
+                            {(selectedOffer.totalDiscountPercent || ((selectedOffer.baseDiscountPercent || 0) + (selectedOffer.extraDiscountPercent || 0)))}% OFF
                           </p>
                         </div>
 
                         <div className="space-y-3 p-5 text-sm text-gray-800">
                           <div className="flex justify-between">
                             <span>Base Discount</span>
-                            <strong>{selectedOffer.baseDiscountPercent}%</strong>
+                            <strong>{selectedOffer.baseDiscountPercent ?? 0}%</strong>
                           </div>
                           <div className="flex justify-between">
                             <span>Premium Extra Discount</span>
@@ -1981,7 +2032,7 @@ const redeemMyBenefit = async () => {
                           <div className="border-t border-emerald-200 pt-3">
                             <div className="flex justify-between text-lg font-black text-emerald-800">
                               <span>Total Discount</span>
-                              <span>{selectedOffer.appliedDiscountPercent}%</span>
+                              <span>{selectedOffer.totalDiscountPercent || ((selectedOffer.baseDiscountPercent || 0) + (selectedOffer.extraDiscountPercent || 0))}%</span>
                             </div>
                           </div>
                         </div>
@@ -1993,7 +2044,7 @@ const redeemMyBenefit = async () => {
                           Your SBC Discount
                         </p>
                         <p className="mt-1 text-3xl font-black text-emerald-700">
-                          {selectedOffer.appliedDiscountPercent ?? selectedOffer.discount}
+                          {selectedOffer.baseDiscountPercent ?? selectedOffer.discount}
                         </p>
                       </div>
                     )}
@@ -2005,8 +2056,8 @@ const redeemMyBenefit = async () => {
                       </p>
 
                       <p className="mt-2 text-sm text-gray-700">
-                        {selectedOffer.premiumActive
-                          ? `Your ${selectedOffer.appliedDiscountPercent}% Premium Benefit is ready.`
+                        {offerPremiumStatuses[selectedOffer.id] === true
+                          ? `Your ${(selectedOffer.totalDiscountPercent || ((selectedOffer.baseDiscountPercent || 0) + (selectedOffer.extraDiscountPercent || 0)))}% Premium Benefit is ready.`
                           : "Your discount benefit is ready."}
                         {" "}Your request will be sent to the business for approval.
                       </p>
