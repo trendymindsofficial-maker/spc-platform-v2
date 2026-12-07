@@ -2323,9 +2323,9 @@ const closeOfferDetails = () => {
                   key={offer.id}
                   className="group overflow-hidden rounded-[1.35rem] border border-slate-200/80 bg-white shadow-[0_10px_32px_rgba(15,23,42,0.06)] transition duration-300 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-[0_16px_42px_rgba(21,87,214,0.10)]"
                 >
-                  <div className="grid min-h-[150px] grid-cols-[42%_58%] sm:grid-cols-[34%_66%] lg:grid-cols-[38%_62%]">
+                  <div className="grid grid-cols-[42%_58%] items-stretch sm:grid-cols-[34%_66%] lg:grid-cols-[38%_62%]">
                     {/* OFFER IMAGE */}
-                    <div className="relative min-h-[150px] overflow-hidden bg-slate-100">
+                    <div className="relative min-h-full overflow-hidden bg-slate-100">
                       {(getOfferDesktopImage(offer) || getOfferMobileImage(offer)) ? (
                         <picture>
                           <source
@@ -2348,7 +2348,7 @@ const closeOfferDetails = () => {
                     </div>
 
                     {/* OFFER INFO */}
-                    <div className="flex min-w-0 flex-col justify-between p-3 sm:p-4 lg:p-5">
+                    <div className="flex min-w-0 flex-col p-3 sm:p-4 lg:p-5">
                       <div>
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
