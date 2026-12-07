@@ -150,21 +150,29 @@ export default function Home() {
         <div className="relative flex w-full items-center justify-center bg-white sm:min-h-[520px] lg:min-h-[650px]">
           <div className="relative w-full overflow-hidden bg-white">
             {slides.map((item, index) => (
-              <img
+              <picture
                 key={item.image}
-                src={item.image}
-                alt={`${item.title} ${item.highlight} - Student Benefit Card`}
-                width={1942}
-                height={809}
-                loading={index === 0 ? "eager" : "lazy"}
-                fetchPriority={index === 0 ? "high" : "low"}
-                decoding="async"
-                className={`block h-auto w-full max-w-none object-contain transition-opacity duration-500 ease-in-out ${
+                className={`block w-full transition-opacity duration-500 ease-in-out ${
                   index === slide
                     ? "relative opacity-100"
                     : "absolute inset-0 opacity-0"
                 }`}
-              />
+              >
+                <source
+                  media="(max-width: 639px)"
+                  srcSet={item.image.replace(".webp", "-mobile.webp")}
+                />
+                <img
+                  src={item.image}
+                  alt={`${item.title} ${item.highlight} - Student Benefit Card`}
+                  width={1942}
+                  height={809}
+                  loading={index === 0 ? "eager" : "lazy"}
+                  fetchPriority={index === 0 ? "high" : "low"}
+                  decoding="async"
+                  className="block h-auto w-full max-w-none object-contain"
+                />
+              </picture>
             ))}
           </div>
 
