@@ -18,7 +18,6 @@ import {
   where,
 } from "firebase/firestore";
 
-import { Html5Qrcode } from "html5-qrcode";
 
 interface Offer {
   id: string;
@@ -1609,6 +1608,8 @@ const closeOfferDetails = () => {
         async () => {
 
           try {
+
+            const { Html5Qrcode } = await import("html5-qrcode");
 
             const scanner =
               new Html5Qrcode(
