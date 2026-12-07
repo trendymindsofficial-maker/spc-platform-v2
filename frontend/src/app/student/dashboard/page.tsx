@@ -312,7 +312,8 @@ export default function StudentDashboard() {
   const loadStudent = async (
     uid: string,
     email?: string | null
-  ): Promise<boolean> => {
+  ): Promise<boolean | null> => {
+    let lookupError = false;
 
     /*
      * METHOD 1
@@ -381,6 +382,7 @@ export default function StudentDashboard() {
         );
       }
     } catch (error) {
+        lookupError = true;
       console.error(
         "Direct student document error:",
         error
@@ -469,6 +471,7 @@ export default function StudentDashboard() {
         return true;
       }
     } catch (error) {
+        lookupError = true;
       console.error(
         "Student UID query error:",
         error
@@ -548,6 +551,7 @@ export default function StudentDashboard() {
           return true;
         }
       } catch (error) {
+        lookupError = true;
         console.error(
           "Student email query error:",
           error
@@ -563,7 +567,7 @@ export default function StudentDashboard() {
       }
     );
 
-    return false;
+    return lookupError ? null : false;
   };
 
   /*
@@ -1168,6 +1172,20 @@ export default function StudentDashboard() {
            * INVALID ACCOUNT
            */
 
+          if (success === null) {
+            console.error(
+              "⚠️ Student verification failed due to a Firestore error. Keeping the login session."
+            );
+
+            setError(
+              "Unable to verify your account right now. Please check your internet connection and try again."
+            );
+
+            setNotificationsReady(false);
+            setLoading(false);
+            return;
+          }
+
           if (!success) {
             console.warn(
               "❌ This authenticated account is not a valid SBC student."
@@ -1587,6 +1605,15 @@ export default function StudentDashboard() {
             false
           );
 
+          return;
+        }
+
+        if (success === null) {
+          setError(
+            "Unable to verify your account right now. Please check your internet connection and try again."
+          );
+
+          setLoading(false);
           return;
         }
 
