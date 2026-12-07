@@ -318,7 +318,7 @@ const [scannerOpen, setScannerOpen] = useState(false);
         return;
       }
 
-      const businessOffers = offerSnap.docs.map((item) => {
+      let businessOffers: Offer[] = offerSnap.docs.map((item) => {
         const offer = item.data();
         return {
           id: item.id,
@@ -342,6 +342,67 @@ const [scannerOpen, setScannerOpen] = useState(false);
           ).trim(),
         };
       });
+
+      // Offer Premium is student-specific. The status API returns only the
+      // authenticated student's unlocks and marks expired unlocks inactive.
+      // If this optional status request fails, keep showing the base offer.
+      const premiumUser = auth.currentUser;
+      if (premiumUser) {
+        try {
+          const idToken = await premiumUser.getIdToken();
+          const premiumResponse = await apiFetch(
+            "/api/payment/offer-unlock/status",
+            {
+              headers: {
+                Authorization: `Bearer ${idToken}`,
+              },
+            }
+          );
+          const premiumResult = await premiumResponse.json().catch(() => ({}));
+
+          if (premiumResponse.ok && premiumResult?.success) {
+            const activeUnlocks = new Map<
+              string,
+              { totalDiscountPercent: number }
+            >();
+
+            for (const unlock of premiumResult.unlocks || []) {
+              const offerId = String(unlock?.offerId || "").trim();
+              const totalDiscountPercent = Number(unlock?.totalDiscountPercent);
+
+              if (
+                offerId &&
+                unlock?.premiumActive === true &&
+                Number.isInteger(totalDiscountPercent) &&
+                totalDiscountPercent > 0 &&
+                totalDiscountPercent <= 100
+              ) {
+                activeUnlocks.set(offerId, { totalDiscountPercent });
+              }
+            }
+
+            businessOffers = businessOffers.map((offer) => {
+              const unlock = activeUnlocks.get(offer.id);
+              return unlock
+                ? {
+                    ...offer,
+                    discount: `${unlock.totalDiscountPercent}% OFF`,
+                  }
+                : offer;
+            });
+          } else {
+            console.warn(
+              "Offer Premium status unavailable; showing base discounts.",
+              premiumResult
+            );
+          }
+        } catch (premiumError) {
+          console.warn(
+            "Offer Premium status load failed; showing base discounts:",
+            premiumError
+          );
+        }
+      }
 
       setOffers(businessOffers);
 
