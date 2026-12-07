@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import PWAInstallButton from "@/components/PWAInstallButton";
+import { auth } from "@/lib/firebase";
+import { onAuthStateChanged } from "firebase/auth";
 
 const categories = [
   ["🍽️", "Food & Beverages", "Eat & Save", "bg-[#fff5e8]"],
@@ -61,11 +63,28 @@ export default function Home() {
   const router = useRouter();
   const [slide, setSlide] = useState(0);
 
-  const go = (path: string) => {
+  const go = async (path: string) => {
     if (path.startsWith("#")) {
       document.querySelector(path)?.scrollIntoView({ behavior: "smooth" });
       return;
     }
+
+    if (path === "/student/login") {
+      const currentUser = await new Promise<import("firebase/auth").User | null>(
+        (resolve) => {
+          const unsubscribe = onAuthStateChanged(auth, (user) => {
+            unsubscribe();
+            resolve(user);
+          });
+        }
+      );
+
+      router.push(
+        currentUser ? "/student/dashboard" : "/student/login"
+      );
+      return;
+    }
+
     router.push(path);
   };
 
