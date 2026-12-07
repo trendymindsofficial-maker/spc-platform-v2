@@ -27,7 +27,7 @@ const slides = [
     primaryPath: "/student/register",
     secondary: "Student Login",
     secondaryPath: "/student/login",
-    image: "/images/sbc01.png",
+    image: "/images/sbc01.webp",
     sideTitle: "Save More",
     sideText: "Every Visit\nEvery Day",
   },
@@ -40,7 +40,7 @@ const slides = [
     primaryPath: "/student/login",
     secondary: "Student Login",
     secondaryPath: "/student/login",
-    image: "/images/sbc02.png",
+    image: "/images/sbc02.webp",
     sideTitle: "More You Use",
     sideText: "More Rewards\nMore Gifts",
   },
@@ -53,7 +53,7 @@ const slides = [
     primaryPath: "/student/register",
     secondary: "Student Login",
     secondaryPath: "/student/login",
-    image: "/images/sbc03.png",
+    image: "/images/sbc03.webp",
     sideTitle: "Refer More",
     sideText: "Grow Together\nEarn More",
   },
@@ -154,6 +154,11 @@ export default function Home() {
                 key={item.image}
                 src={item.image}
                 alt={`${item.title} ${item.highlight} - Student Benefit Card`}
+                width={1942}
+                height={809}
+                loading={index === 0 ? "eager" : "lazy"}
+                fetchPriority={index === 0 ? "high" : "low"}
+                decoding="async"
                 className={`block h-auto w-full max-w-none object-contain transition-opacity duration-500 ease-in-out ${
                   index === slide
                     ? "relative opacity-100"
