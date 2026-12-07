@@ -3,8 +3,6 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import PWAInstallButton from "@/components/PWAInstallButton";
-import { auth } from "@/lib/firebase";
-import { onAuthStateChanged } from "firebase/auth";
 
 const categories = [
   ["🍽️", "Food & Beverages", "Eat & Save", "bg-[#fff5e8]"],
@@ -70,6 +68,11 @@ export default function Home() {
     }
 
     if (path === "/student/login") {
+      const [{ auth }, { onAuthStateChanged }] = await Promise.all([
+        import("@/lib/firebase"),
+        import("firebase/auth"),
+      ]);
+
       const currentUser = await new Promise<import("firebase/auth").User | null>(
         (resolve) => {
           const unsubscribe = onAuthStateChanged(auth, (user) => {
