@@ -10,6 +10,7 @@ import { apiFetch } from "@/lib/api";
 import {
   RecaptchaVerifier,
   browserLocalPersistence,
+  onAuthStateChanged,
   setPersistence,
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
@@ -39,6 +40,7 @@ export default function StudentLogin() {
   const [resetLoading, setResetLoading] = useState(false);
   const confirmationResultRef = useRef<ConfirmationResult | null>(null);
   const recaptchaVerifierRef = useRef<RecaptchaVerifier | null>(null);
+  const manualLoginStartedRef = useRef(false);
 
   const cleanupResetRecaptcha = () => {
     try {
@@ -52,6 +54,19 @@ export default function StudentLogin() {
       cleanupResetRecaptcha();
     };
   }, []);
+
+  // Restore an existing Student session when the Login page opens.
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (!user || showForgotPassword || manualLoginStartedRef.current) {
+        return;
+      }
+
+      router.replace("/student/dashboard");
+    });
+
+    return unsubscribe;
+  }, [router, showForgotPassword]);
 
   const createResetRecaptcha = () => {
     if (typeof window === "undefined") return null;
@@ -75,6 +90,8 @@ export default function StudentLogin() {
       alert("Enter Mobile Number & Password");
       return;
     }
+
+    manualLoginStartedRef.current = true;
 
     try {
       setLoading(true);
