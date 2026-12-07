@@ -9,6 +9,8 @@ import { apiFetch } from "@/lib/api";
 
 import {
   RecaptchaVerifier,
+  browserLocalPersistence,
+  setPersistence,
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
   updatePassword,
@@ -76,6 +78,12 @@ export default function StudentLogin() {
 
     try {
       setLoading(true);
+
+      // Keep Student authentication persistent across PWA restarts.
+      await setPersistence(
+        auth,
+        browserLocalPersistence
+      );
 
       const email = `${mobile.trim()}@student.spc`;
 
