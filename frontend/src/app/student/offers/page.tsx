@@ -2309,7 +2309,7 @@ const closeOfferDetails = () => {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 [grid-auto-rows:1fr]">
+          <div className="space-y-4">
             {filteredOffers.map((offer) => {
               const usedCount = getUsageCount(offer.businessId);
               const premiumStatus = offerPremiumStatuses[offer.id];
@@ -2321,7 +2321,7 @@ const closeOfferDetails = () => {
               return (
                 <article
                   key={offer.id}
-                  className="group h-full overflow-hidden rounded-[1.35rem] border border-slate-200/80 bg-white shadow-[0_10px_32px_rgba(15,23,42,0.06)] transition duration-300 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-[0_16px_42px_rgba(21,87,214,0.10)]"
+                  className="group overflow-hidden rounded-[1.35rem] border border-slate-200/80 bg-white shadow-[0_10px_32px_rgba(15,23,42,0.06)] transition duration-300 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-[0_16px_42px_rgba(21,87,214,0.10)]"
                 >
                   <div className="grid grid-cols-[42%_58%] items-stretch sm:grid-cols-[34%_66%] lg:grid-cols-[38%_62%]">
                     {/* OFFER IMAGE */}
