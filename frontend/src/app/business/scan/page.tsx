@@ -262,6 +262,7 @@ export default function StudentOffers() {
             baseDiscountPercent: base,
             extraDiscountPercent: extra,
             premiumActive: result.premiumActive === true,
+            totalDiscountPercent: applied,
           };
         });
       } catch (error) {
