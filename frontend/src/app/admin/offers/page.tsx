@@ -34,6 +34,8 @@ interface Offer {
   premiumEnabled?: boolean;
   premiumUnlockAmount?: number;
   premiumValidityDays?: number;
+  freeOfferText?: string;
+  premiumOfferText?: string;
 }
 
 interface Category {
@@ -59,6 +61,8 @@ export default function AdminOffers() {
   const [editDiscount, setEditDiscount] = useState("");
   const [editBaseDiscount, setEditBaseDiscount] = useState("10");
   const [editExtraDiscount, setEditExtraDiscount] = useState("10");
+  const [editFreeOfferText, setEditFreeOfferText] = useState("");
+  const [editPremiumOfferText, setEditPremiumOfferText] = useState("");
   const [editPremiumEnabled, setEditPremiumEnabled] = useState(true);
   const [editCategory, setEditCategory] = useState("");
   const [editDescription, setEditDescription] = useState("");
@@ -91,6 +95,8 @@ export default function AdminOffers() {
           id: item.id,
           title: raw.title || "",
           discount: raw.discount || "",
+          freeOfferText: raw.freeOfferText || "",
+          premiumOfferText: raw.premiumOfferText || "",
           baseDiscountPercent: Number.isInteger(Number(raw.baseDiscountPercent)) ? Number(raw.baseDiscountPercent) : 10,
           extraDiscountPercent: Number.isInteger(Number(raw.extraDiscountPercent)) ? Number(raw.extraDiscountPercent) : 10,
           totalDiscountPercent: Number.isInteger(Number(raw.totalDiscountPercent)) ? Number(raw.totalDiscountPercent) : 20,
@@ -151,6 +157,8 @@ export default function AdminOffers() {
     setEditDiscount(offer.discount || "");
     setEditBaseDiscount(String(offer.baseDiscountPercent ?? 10));
     setEditExtraDiscount(String(offer.extraDiscountPercent ?? 10));
+    setEditFreeOfferText(offer.freeOfferText || "");
+    setEditPremiumOfferText(offer.premiumOfferText || "");
     setEditPremiumEnabled(offer.premiumEnabled !== false);
     setEditCategory(offer.category || "");
     setEditDescription(offer.description || "");
@@ -360,6 +368,8 @@ export default function AdminOffers() {
         extraDiscountPercent: extraPercent,
         totalDiscountPercent: totalPercent,
         premiumEnabled: editPremiumEnabled,
+        freeOfferText: editFreeOfferText.trim(),
+        premiumOfferText: editPremiumOfferText.trim(),
         premiumUnlockAmount: 39,
         premiumValidityDays: 30,
         category,
@@ -380,6 +390,8 @@ export default function AdminOffers() {
         extraDiscountPercent: extraPercent,
         totalDiscountPercent: totalPercent,
         premiumEnabled: editPremiumEnabled,
+        freeOfferText: editFreeOfferText.trim(),
+        premiumOfferText: editPremiumOfferText.trim(),
         premiumUnlockAmount: 39,
         premiumValidityDays: 30,
         category,
@@ -926,6 +938,27 @@ export default function AdminOffers() {
                         <input type="number" min="0" max="100"
                           value={editExtraDiscount}
                           onChange={(e) => setEditExtraDiscount(e.target.value)}
+                          disabled={!editPremiumEnabled}
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm font-semibold outline-none focus:border-[#d4af37] disabled:opacity-50"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-[10px] font-black uppercase tracking-wider text-slate-500">
+                          Free Offer Text
+                        </label>
+                        <input type="text" value={editFreeOfferText}
+                          onChange={(e) => setEditFreeOfferText(e.target.value)}
+                          placeholder="Example: Chicken Stick FREE"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm font-semibold outline-none focus:border-[#d4af37]"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-[10px] font-black uppercase tracking-wider text-slate-500">
+                          Premium Offer Text
+                        </label>
+                        <input type="text" value={editPremiumOfferText}
+                          onChange={(e) => setEditPremiumOfferText(e.target.value)}
+                          placeholder="Example: Chicken Stick + Cool Drink FREE"
                           disabled={!editPremiumEnabled}
                           className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm font-semibold outline-none focus:border-[#d4af37] disabled:opacity-50"
                         />

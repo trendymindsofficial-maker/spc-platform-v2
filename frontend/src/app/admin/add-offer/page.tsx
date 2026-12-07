@@ -40,6 +40,8 @@ export default function AdminAddOffer() {
   const [discount, setDiscount] = useState("");
   const [baseDiscountPercent, setBaseDiscountPercent] = useState("10");
   const [extraDiscountPercent, setExtraDiscountPercent] = useState("10");
+  const [freeOfferText, setFreeOfferText] = useState("");
+  const [premiumOfferText, setPremiumOfferText] = useState("");
   const [premiumEnabled, setPremiumEnabled] = useState(true);
   const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
@@ -335,6 +337,8 @@ export default function AdminAddOffer() {
         extraDiscountPercent: extraPercent,
         totalDiscountPercent: basePercent + (premiumEnabled ? extraPercent : 0),
         premiumEnabled,
+        freeOfferText: freeOfferText.trim(),
+        premiumOfferText: premiumOfferText.trim(),
         premiumUnlockAmount: 39,
         premiumValidityDays: 30,
         category,
@@ -496,6 +500,34 @@ export default function AdminAddOffer() {
                       max="100"
                       value={extraDiscountPercent}
                       onChange={(e) => setExtraDiscountPercent(e.target.value)}
+                      disabled={!premiumEnabled}
+                      className="w-full rounded-xl border border-slate-200 bg-[#fbfaf6] px-4 py-3.5 text-sm font-semibold outline-none focus:border-[#d4af37] disabled:opacity-50"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-2 block text-[10px] font-black uppercase tracking-wider text-slate-500">
+                      Free Offer Text
+                    </label>
+                    <input
+                      type="text"
+                      value={freeOfferText}
+                      onChange={(e) => setFreeOfferText(e.target.value)}
+                      placeholder="Example: Chicken Stick FREE"
+                      className="w-full rounded-xl border border-slate-200 bg-[#fbfaf6] px-4 py-3.5 text-sm font-semibold outline-none focus:border-[#d4af37]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-2 block text-[10px] font-black uppercase tracking-wider text-slate-500">
+                      Premium Offer Text
+                    </label>
+                    <input
+                      type="text"
+                      value={premiumOfferText}
+                      onChange={(e) => setPremiumOfferText(e.target.value)}
+                      placeholder="Example: Chicken Stick + Cool Drink FREE"
                       disabled={!premiumEnabled}
                       className="w-full rounded-xl border border-slate-200 bg-[#fbfaf6] px-4 py-3.5 text-sm font-semibold outline-none focus:border-[#d4af37] disabled:opacity-50"
                     />

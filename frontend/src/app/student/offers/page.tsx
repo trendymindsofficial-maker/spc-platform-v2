@@ -29,6 +29,8 @@ interface Offer {
   premiumEnabled?: boolean;
   premiumUnlockAmount?: number;
   premiumValidityDays?: number;
+  freeOfferText?: string;
+  premiumOfferText?: string;
   description?: string;
   category?: string;
   image?: string;
@@ -2389,6 +2391,11 @@ const closeOfferDetails = () => {
                               <span className="text-base font-black text-emerald-800">
                                 OFF · FREE
                               </span>
+                              {offer.freeOfferText?.trim() && (
+                                <span className="mt-1 text-xs font-bold text-emerald-800">
+                                  {offer.freeOfferText}
+                                </span>
+                              )}
                               <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-emerald-700 px-3 py-1.5 text-[10px] font-black text-white">
                                 ✓ Basic Discount
                               </span>
@@ -2402,6 +2409,11 @@ const closeOfferDetails = () => {
                               <span className="text-base font-black text-[#80530a]">
                                 EXTRA OFF
                               </span>
+                              {offer.premiumOfferText?.trim() && (
+                                <span className="mt-1 text-xs font-bold text-[#80530a]">
+                                  {offer.premiumOfferText}
+                                </span>
+                              )}
 
                               {premiumStatus?.premiumActive ? (
                                 <span className="mt-2 rounded-full bg-emerald-700 px-3 py-1.5 text-[10px] font-black text-white">
