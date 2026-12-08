@@ -2386,11 +2386,6 @@ const closeOfferDetails = () => {
                                       ? offer.discount
                                       : offer.title || "SPECIAL OFFER"))}
                             </span>
-                            {offer.description?.trim() && (
-                              <span className="mt-1 line-clamp-2 text-[8px] font-semibold leading-tight text-emerald-800 sm:text-sm">
-                                {offer.description}
-                              </span>
-                            )}
                           </div>
                         )}
 
@@ -2454,9 +2449,11 @@ const closeOfferDetails = () => {
                           </div>
                         )}
 
-                        <p className="mt-1 line-clamp-1 text-[8px] leading-3 text-slate-500 sm:mt-2 sm:line-clamp-2 sm:text-[10px] sm:leading-5">
-                          {offer.description || "Exclusive benefits available for SBC students."}
-                        </p>
+                        {hasPremiumOffer && (
+                          <p className="mt-1 line-clamp-1 text-[8px] leading-3 text-slate-500 sm:mt-2 sm:line-clamp-2 sm:text-[10px] sm:leading-5">
+                            {offer.description || "Exclusive benefits available for SBC students."}
+                          </p>
+                        )}
 
                         {offer.businessAddress && (
                           <p className="mt-1 line-clamp-1 text-[7px] font-semibold leading-3 text-slate-400 sm:mt-1.5 sm:text-[9px]">
