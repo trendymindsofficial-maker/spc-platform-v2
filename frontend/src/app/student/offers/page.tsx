@@ -2323,9 +2323,9 @@ const closeOfferDetails = () => {
               return (
                 <article
                   key={offer.id}
-                  className="group overflow-hidden rounded-[1.35rem] border border-slate-200/80 bg-white shadow-[0_10px_32px_rgba(15,23,42,0.06)] transition duration-300 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-[0_16px_42px_rgba(21,87,214,0.10)]"
+                  className="group h-[270px] overflow-hidden rounded-[1.35rem] border border-slate-200/80 bg-white shadow-[0_10px_32px_rgba(15,23,42,0.06)] transition duration-300 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-[0_16px_42px_rgba(21,87,214,0.10)] sm:h-auto"
                 >
-                  <div className="grid grid-cols-[42%_58%] items-stretch sm:grid-cols-[34%_66%] lg:grid-cols-[38%_62%]">
+                  <div className="grid h-full grid-cols-[42%_58%] items-stretch sm:h-auto sm:grid-cols-[34%_66%] lg:grid-cols-[38%_62%]">
                     {/* OFFER IMAGE */}
                     <div className="relative min-h-full overflow-hidden bg-slate-100">
                       {(getOfferDesktopImage(offer) || getOfferMobileImage(offer)) ? (
@@ -2350,15 +2350,15 @@ const closeOfferDetails = () => {
                     </div>
 
                     {/* OFFER INFO */}
-                    <div className="flex min-w-0 flex-col p-3 sm:p-4 lg:p-5">
+                    <div className="flex min-h-0 min-w-0 flex-col overflow-hidden p-2.5 sm:p-4 lg:p-5">
                       <div>
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="truncate text-[9px] font-black uppercase tracking-[0.12em] text-slate-400 sm:text-[10px]">
+                            <p className="truncate text-[10px] font-black uppercase tracking-[0.08em] text-slate-700 sm:text-[11px]">
                               🏢 {offer.businessName || "SBC Partner Business"}
                             </p>
 
-                            <h2 className="mt-1.5 line-clamp-2 text-sm font-black leading-tight text-[#07111f] sm:text-base lg:text-lg">
+                            <h2 className="mt-1 line-clamp-1 text-xs font-bold leading-tight text-[#07111f] sm:text-base lg:text-lg">
                               {offer.title || "SBC Offer"}
                             </h2>
                           </div>
@@ -2381,36 +2381,36 @@ const closeOfferDetails = () => {
                         </div>
 
                         {hasPremiumOffer && (
-                          <div className="mt-3 grid grid-cols-2 gap-2">
+                          <div className="mt-1.5 grid h-[88px] grid-cols-2 gap-1.5 overflow-hidden sm:mt-3 sm:h-auto sm:gap-2">
 
                             {/* FREE BASIC DISCOUNT */}
-                            <div className="flex min-h-[122px] flex-col items-center justify-center rounded-2xl border-2 border-emerald-200 bg-[#effcf0] p-2 text-center">
-                              <span className="text-3xl font-black text-emerald-800">
+                            <div className="flex min-h-0 flex-col items-center justify-center overflow-hidden rounded-xl border-2 border-emerald-200 bg-[#effcf0] p-1 text-center sm:min-h-[122px] sm:rounded-2xl sm:p-2">
+                              <span className="text-xl font-black leading-none text-emerald-800 sm:text-3xl">
                                 {baseDiscount}%
                               </span>
-                              <span className="text-base font-black text-emerald-800">
+                              <span className="text-[10px] font-black leading-tight text-emerald-800 sm:text-base">
                                 OFF · FREE
                               </span>
                               {offer.freeOfferText?.trim() && (
-                                <span className="mt-1 text-xs font-bold text-emerald-800">
+                                <span className="mt-0.5 line-clamp-1 text-[8px] font-bold leading-tight text-emerald-800 sm:mt-1 sm:text-xs">
                                   {offer.freeOfferText}
                                 </span>
                               )}
-                              <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-emerald-700 px-3 py-1.5 text-[10px] font-black text-white">
+                              <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-emerald-700 px-2 py-0.5 text-[7px] font-black leading-tight text-white sm:mt-2 sm:px-3 sm:py-1.5 sm:text-[10px]">
                                 ✓ Basic Discount
                               </span>
                             </div>
 
                             {/* OPTIONAL EXTRA DISCOUNT */}
-                            <div className="flex min-h-[122px] flex-col items-center justify-center rounded-2xl border-2 border-amber-300 bg-[#fff7df] p-2 text-center">
-                              <span className="text-3xl font-black text-[#80530a]">
+                            <div className="flex min-h-0 flex-col items-center justify-center overflow-hidden rounded-xl border-2 border-amber-300 bg-[#fff7df] p-1 text-center sm:min-h-[122px] sm:rounded-2xl sm:p-2">
+                              <span className="text-xl font-black leading-none text-[#80530a] sm:text-3xl">
                                 +{extraDiscount}%
                               </span>
-                              <span className="text-base font-black text-[#80530a]">
+                              <span className="text-[10px] font-black leading-tight text-[#80530a] sm:text-base">
                                 EXTRA OFF
                               </span>
                               {offer.premiumOfferText?.trim() && (
-                                <span className="mt-1 text-xs font-bold text-[#80530a]">
+                                <span className="mt-0.5 line-clamp-1 text-[8px] font-bold leading-tight text-[#80530a] sm:mt-1 sm:text-xs">
                                   {offer.premiumOfferText}
                                 </span>
                               )}
@@ -2424,7 +2424,7 @@ const closeOfferDetails = () => {
                                   type="button"
                                   disabled={unlockingOfferId !== null}
                                   onClick={() => unlockOfferPremium(offer.id)}
-                                  className="mt-2 rounded-full bg-[#171717] px-4 py-2 text-[10px] font-black text-[#f5d778] disabled:opacity-60"
+                                  className="mt-0.5 rounded-full bg-[#171717] px-2 py-1 text-[8px] font-black leading-tight text-[#f5d778] disabled:opacity-60 sm:mt-2 sm:px-4 sm:py-2 sm:text-[10px]"
                                 >
                                   {unlockingOfferId === offer.id
                                     ? "Processing..."
@@ -2432,7 +2432,7 @@ const closeOfferDetails = () => {
                                 </button>
                               )}
 
-                              <span className="mt-1 text-[10px] font-bold text-[#80530a]">
+                              <span className="mt-0.5 text-[7px] font-bold leading-tight text-[#80530a] sm:mt-1 sm:text-[10px]">
                                 {offer.premiumValidityDays || 30} Days
                               </span>
                             </div>
@@ -2440,23 +2440,23 @@ const closeOfferDetails = () => {
                           </div>
                         )}
 
-                        <p className="mt-2 line-clamp-2 text-[9px] leading-4 text-slate-500 sm:text-[10px] sm:leading-5">
+                        <p className="mt-1 line-clamp-1 text-[8px] leading-3 text-slate-500 sm:mt-2 sm:line-clamp-2 sm:text-[10px] sm:leading-5">
                           {offer.description || "Exclusive benefits available for SBC students."}
                         </p>
 
                         {offer.businessAddress && (
-                          <p className="mt-1.5 line-clamp-1 text-[8px] font-semibold text-slate-400 sm:text-[9px]">
+                          <p className="mt-1 line-clamp-1 text-[7px] font-semibold leading-3 text-slate-400 sm:mt-1.5 sm:text-[9px]">
                             📍 {offer.businessAddress}
                           </p>
                         )}
                       </div>
 
-                      <div className="mt-2.5 flex items-end justify-between gap-2">
+                      <div className="mt-auto flex items-end justify-between gap-2 pt-1">
                         <div className="min-w-0">
-                          <p className="text-[8px] font-black text-slate-400 sm:text-[9px]">
+                          <p className="text-[7px] font-black leading-tight text-slate-400 sm:text-[9px]">
                             USED AT BUSINESS
                           </p>
-                          <p className="mt-0.5 text-[9px] font-black text-slate-700 sm:text-[10px]">
+                          <p className="mt-0.5 text-[8px] font-black leading-tight text-slate-700 sm:text-[10px]">
                             {usedCount}/{MAX_REDEMPTIONS} redemptions
                           </p>
                         </div>
@@ -2464,7 +2464,7 @@ const closeOfferDetails = () => {
                         <button
                           type="button"
                           onClick={() => openOfferDetails(offer)}
-                          className="shrink-0 rounded-xl bg-[#1557d6] px-3 py-2 text-[9px] font-black text-white shadow-sm transition hover:bg-[#0e47b6] sm:px-4 sm:py-2.5 sm:text-[10px]"
+                          className="shrink-0 rounded-xl bg-[#1557d6] px-2.5 py-1.5 text-[8px] font-black text-white shadow-sm transition hover:bg-[#0e47b6] sm:px-4 sm:py-2.5 sm:text-[10px]"
                         >
                           View Offer →
                         </button>
