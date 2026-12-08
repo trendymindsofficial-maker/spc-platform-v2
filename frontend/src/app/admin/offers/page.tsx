@@ -692,13 +692,21 @@ export default function AdminOffers() {
                         {offer.title || "Untitled Offer"}
                       </h2>
 
-                      <p className="mt-2 text-2xl font-black text-[#b18a16]">
-                        {offer.discount || "-"}
-                      </p>
+                      {Number.parseFloat(offer.discount) === 0 ? (
+                        <p className="mt-3 line-clamp-3 min-h-[60px] text-lg font-black leading-6 text-[#b18a16]">
+                          {offer.description || offer.freeOfferText || ""}
+                        </p>
+                      ) : (
+                        <>
+                          <p className="mt-2 text-2xl font-black text-[#b18a16]">
+                            {offer.discount || "-"}
+                          </p>
 
-                      <p className="mt-3 line-clamp-3 min-h-[60px] text-sm leading-5 text-slate-500">
-                        {offer.description || "No description available."}
-                      </p>
+                          <p className="mt-3 line-clamp-3 min-h-[60px] text-sm leading-5 text-slate-500">
+                            {offer.description || "No description available."}
+                          </p>
+                        </>
+                      )}
 
                       <div className="flex-1" />
 
@@ -829,9 +837,15 @@ export default function AdminOffers() {
                         {selectedOffer.title}
                       </h3>
 
-                      <p className="mt-2 text-2xl font-black text-[#b18a16]">
-                        {selectedOffer.discount || "-"}
-                      </p>
+                      {Number.parseFloat(selectedOffer.discount) === 0 ? (
+                        <p className="mt-3 whitespace-pre-wrap text-lg font-black leading-6 text-[#b18a16]">
+                          {selectedOffer.description || selectedOffer.freeOfferText || ""}
+                        </p>
+                      ) : (
+                        <p className="mt-2 text-2xl font-black text-[#b18a16]">
+                          {selectedOffer.discount || "-"}
+                        </p>
+                      )}
                     </div>
 
                     <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
