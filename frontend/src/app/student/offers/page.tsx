@@ -259,6 +259,31 @@ export default function StudentOffers() {
 
   /*
    * ==========================================
+   * RESET OFFER UNLOCK LOADING AFTER RETURN
+   * ==========================================
+   *
+   * Mobile browsers may restore this page from the
+   * back/forward cache after the student returns from
+   * the payment gateway. React state is restored too,
+   * so clear the stale Processing state on pageshow.
+   */
+
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setUnlockingOfferId(null);
+      }
+    };
+
+    window.addEventListener("pageshow", handlePageShow);
+
+    return () => {
+      window.removeEventListener("pageshow", handlePageShow);
+    };
+  }, []);
+
+  /*
+   * ==========================================
    * OFFER PREMIUM PAYMENT VERIFICATION
    * ==========================================
    */
@@ -2431,7 +2456,7 @@ const closeOfferDetails = () => {
                               ) : (
                                 <button
                                   type="button"
-                                  disabled={unlockingOfferId !== null}
+                                  disabled={unlockingOfferId === offer.id}
                                   onClick={() => unlockOfferPremium(offer.id)}
                                   className="mt-0.5 rounded-full bg-[#171717] px-2 py-1 text-[8px] font-black leading-tight text-[#f5d778] disabled:opacity-60 sm:mt-2 sm:px-4 sm:py-2 sm:text-[10px]"
                                 >
@@ -2723,7 +2748,7 @@ const closeOfferDetails = () => {
                               </p>
                               <button
                                 type="button"
-                                disabled={unlockingOfferId !== null}
+                                disabled={unlockingOfferId === detailsOffer.id}
                                 onClick={() => unlockOfferPremium(detailsOffer.id)}
                                 className="mt-3 w-full rounded-xl bg-[#111827] px-4 py-3 font-black text-[#f5d778] disabled:opacity-60"
                               >
