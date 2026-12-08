@@ -2377,14 +2377,14 @@ const closeOfferDetails = () => {
 
                         {!hasPremiumOffer && (
                           <div className="mt-1.5 flex min-h-[88px] w-full flex-col items-center justify-center overflow-hidden rounded-xl border-2 border-emerald-300 bg-[#effcf0] px-2 py-2 text-center sm:mt-3 sm:min-h-[122px] sm:rounded-2xl sm:px-4 sm:py-3">
-                            <span className="text-[8px] font-black uppercase tracking-wider text-emerald-700 sm:text-xs">
-                              🎁 FREE OFFER FOR SBC MEMBERS
-                            </span>
-                            <span className="mt-1 line-clamp-2 text-sm font-black leading-tight text-emerald-900 sm:text-2xl">
+                            <span className="line-clamp-2 text-sm font-black leading-tight text-emerald-900 sm:text-2xl">
                               {offer.freeOfferText?.trim() ||
                                 (baseDiscount > 0
                                   ? `${baseDiscount}% OFF`
-                                  : offer.discount || offer.title || "SPECIAL OFFER")}
+                                  : offer.description?.trim() ||
+                                    (offer.discount && !/^\\s*0+(?:\\.0+)?\\s*%/i.test(offer.discount)
+                                      ? offer.discount
+                                      : offer.title || "SPECIAL OFFER"))}
                             </span>
                             {offer.description?.trim() && (
                               <span className="mt-1 line-clamp-2 text-[8px] font-semibold leading-tight text-emerald-800 sm:text-sm">
