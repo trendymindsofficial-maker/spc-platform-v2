@@ -2373,12 +2373,26 @@ const closeOfferDetails = () => {
                             {offer.category || "Other"}
                           </span>
 
-                          {!hasPremiumOffer && (baseDiscount > 0 || offer.discount) && (
-                            <span className="rounded-full bg-emerald-50 px-2 py-1 text-[9px] font-black text-emerald-700 sm:text-[10px]">
-                              🎁 {baseDiscount > 0 ? `${baseDiscount}% OFF · FREE` : offer.discount}
-                            </span>
-                          )}
                         </div>
+
+                        {!hasPremiumOffer && (
+                          <div className="mt-1.5 flex min-h-[88px] w-full flex-col items-center justify-center overflow-hidden rounded-xl border-2 border-emerald-300 bg-[#effcf0] px-2 py-2 text-center sm:mt-3 sm:min-h-[122px] sm:rounded-2xl sm:px-4 sm:py-3">
+                            <span className="text-[8px] font-black uppercase tracking-wider text-emerald-700 sm:text-xs">
+                              🎁 FREE OFFER FOR SBC MEMBERS
+                            </span>
+                            <span className="mt-1 line-clamp-2 text-sm font-black leading-tight text-emerald-900 sm:text-2xl">
+                              {offer.freeOfferText?.trim() ||
+                                (baseDiscount > 0
+                                  ? `${baseDiscount}% OFF`
+                                  : offer.discount || offer.title || "SPECIAL OFFER")}
+                            </span>
+                            {offer.description?.trim() && (
+                              <span className="mt-1 line-clamp-2 text-[8px] font-semibold leading-tight text-emerald-800 sm:text-sm">
+                                {offer.description}
+                              </span>
+                            )}
+                          </div>
+                        )}
 
                         {hasPremiumOffer && (
                           <div className="mt-1.5 grid h-[88px] grid-cols-2 gap-1.5 overflow-hidden sm:mt-3 sm:h-auto sm:gap-2">
