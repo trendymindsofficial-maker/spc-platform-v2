@@ -2376,8 +2376,8 @@ const closeOfferDetails = () => {
                         </div>
 
                         {!hasPremiumOffer && (
-                          <div className="mt-1.5 flex min-h-[88px] w-full flex-col items-center justify-center overflow-hidden rounded-xl border-2 border-emerald-300 bg-[#effcf0] px-2 py-2 text-center sm:mt-3 sm:min-h-[122px] sm:rounded-2xl sm:px-4 sm:py-3">
-                            <span className="line-clamp-2 text-sm font-black leading-tight text-emerald-900 sm:text-2xl">
+                          <div className="mt-1.5 flex min-h-[88px] w-full flex-col items-center justify-center rounded-xl border-2 border-emerald-300 bg-[#effcf0] px-2 py-2 text-center sm:mt-3 sm:min-h-[122px] sm:rounded-2xl sm:px-4 sm:py-3">
+                            <span className="w-full whitespace-normal break-words text-[clamp(0.65rem,2.6vw,1.5rem)] font-black leading-tight text-emerald-900">
                               {offer.freeOfferText?.trim() ||
                                 (baseDiscount > 0
                                   ? `${baseDiscount}% OFF`
@@ -2425,7 +2425,7 @@ const closeOfferDetails = () => {
                               )}
 
                               {premiumStatus?.premiumActive ? (
-                                <span className="mt-2 rounded-full bg-emerald-700 px-3 py-1.5 text-[10px] font-black text-white">
+                                <span className="mt-0.5 inline-flex items-center justify-center rounded-full bg-emerald-700 px-2 py-1 text-[8px] font-black leading-tight text-white sm:mt-2 sm:px-4 sm:py-2 sm:text-[10px]">
                                   ✓ UNLOCKED
                                 </span>
                               ) : (
