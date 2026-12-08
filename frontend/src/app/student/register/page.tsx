@@ -43,7 +43,7 @@ export default function StudentRegister() {
 
   const [loading, setLoading] = useState(false);
   const [otpLoading, setOtpLoading] = useState(false);
-  const [checkingMobile, setCheckingMobile] = useState(false);
+  const otpRequestInProgressRef = useRef(false);
   const [verifyingOtp, setVerifyingOtp] = useState(false);
 
   const [otpSent, setOtpSent] = useState(false);
@@ -415,87 +415,6 @@ export default function StudentRegister() {
 
   /*
    * ============================================================
-   * CHECK MOBILE BEFORE OTP
-   * ============================================================
-   *
-   * Existing registered mobile:
-   *      STOP
-   *      NO OTP
-   *
-   * New mobile:
-   *      Continue
-   *      Send OTP
-   */
-
-  const checkMobileAlreadyRegistered =
-    async (
-      cleanedMobile: string
-    ): Promise<boolean> => {
-      try {
-        setCheckingMobile(true);
-
-        console.log(
-          "🔎 Checking mobile before OTP:",
-          cleanedMobile
-        );
-
-        const response =
-          await apiFetch(
-            "/api/student/check-mobile",
-            {
-              method: "POST",
-
-              headers: {
-                "Content-Type":
-                  "application/json",
-              },
-
-              body: JSON.stringify({
-                mobile: cleanedMobile,
-              }),
-            }
-          );
-
-        const data =
-          await response.json();
-
-        if (!response.ok) {
-          throw new Error(
-            data.error ||
-              "Unable to check mobile number."
-          );
-        }
-
-        /*
-         * Existing mobile:
-         * Do not stop before OTP. The number may belong to the same
-         * student whose first payment failed. OTP proves control of the
-         * number; after verification registerStudent checks the signed-in
-         * UID and only resumes an unpaid student document for that UID.
-         * Paid/active accounts are still blocked later.
-         */
-        if (data.exists === true) {
-          console.log(
-            "ℹ️ Mobile already has an account; OTP verification is required to check for pending payment recovery."
-          );
-          alert(
-            "This mobile number already has an SBC account. Verify OTP to continue a pending membership payment. Active accounts cannot register again."
-          );
-          return false;
-        }
-
-        console.log(
-          "✅ Mobile is available for registration."
-        );
-
-        return false;
-      } finally {
-        setCheckingMobile(false);
-      }
-    };
-
-  /*
-   * ============================================================
    * SEND OTP
    * ============================================================
    */
@@ -503,7 +422,7 @@ export default function StudentRegister() {
   const sendOTP = async () => {
     if (
       otpLoading ||
-      checkingMobile
+      otpRequestInProgressRef.current
     ) {
       return;
     }
@@ -525,9 +444,6 @@ export default function StudentRegister() {
       return;
     }
 
-    const cleanedMobile =
-      mobile.replace(/\D/g, "").trim();
-
     /*
      * Fail early with a useful message rather than letting Firebase
      * return auth/invalid-app-credential.
@@ -537,40 +453,18 @@ export default function StudentRegister() {
       return;
     }
 
+    otpRequestInProgressRef.current = true;
+
     try {
       setOtpLoading(true);
 
       /*
-       * ======================================================
-       * DUPLICATE CHECK + RECAPTCHA, IN PARALLEL
-       * ======================================================
-       *
-       * The duplicate check still gates the OTP — no SMS is sent
-       * unless it comes back clean. But there is no reason to wait
-       * for it before getting reCAPTCHA ready, so both run at once
-       * and the user waits for the slower of the two instead of the
-       * sum of both.
-       *
-       * The verifier is usually already warm from mount, in which
-       * case this resolves instantly.
+       * reCAPTCHA is warmed up when the page loads. Reuse that verifier
+       * here without waiting for a separate mobile-check API request.
+       * Duplicate-account protection remains after OTP verification,
+       * immediately before creating a new student account.
        */
-
       const verifierPromise = ensureRecaptcha();
-
-      /*
-       * Avoid an unhandled rejection if the duplicate check wins the
-       * race and we return early.
-       */
-      verifierPromise.catch(() => {});
-
-      const alreadyRegistered =
-        await checkMobileAlreadyRegistered(
-          cleanedMobile
-        );
-
-      if (alreadyRegistered) {
-        return;
-      }
 
       console.log(
         "📱 New mobile. Sending OTP:",
@@ -693,8 +587,8 @@ export default function StudentRegister() {
           );
       }
     } finally {
+      otpRequestInProgressRef.current = false;
       setOtpLoading(false);
-      setCheckingMobile(false);
     }
   };
 
@@ -1587,7 +1481,7 @@ export default function StudentRegister() {
                   </p>
 
                   <p className="mt-1 text-xs leading-5 text-slate-500">
-                    Your mobile number is checked before OTP is sent. Already registered numbers cannot create another SBC account.
+                    Verify your mobile number with OTP. Existing SBC accounts cannot create a second account.
                   </p>
 
                 </div>
@@ -1654,16 +1548,13 @@ export default function StudentRegister() {
                     onClick={sendOTP}
                     disabled={
                       otpLoading ||
-                      checkingMobile ||
                       mobile.length !==
                         10 ||
                       !fullName.trim()
                     }
                     className="h-12 w-full rounded-xl bg-[#07111f] px-4 text-sm font-black text-white shadow-[0_8px_20px_rgba(7,17,31,.12)] transition hover:bg-[#101d2e] disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {checkingMobile
-                      ? "🔎 Checking Mobile..."
-                      : otpLoading
+                    {otpLoading
                       ? "📱 Sending OTP..."
                       : recaptchaReady
                       ? "📱 Send OTP →"
@@ -1740,14 +1631,11 @@ export default function StudentRegister() {
                             sendOTP
                           }
                           disabled={
-                            otpLoading ||
-                            checkingMobile
+                            otpLoading
                           }
                           className="mt-1 w-full rounded-xl py-2 text-xs font-bold text-[#1557d6] transition hover:bg-blue-50 disabled:opacity-50 sm:py-2.5 sm:text-sm"
                         >
-                          {checkingMobile
-                            ? "Checking..."
-                            : otpLoading
+                          {otpLoading
                             ? "Sending..."
                             : "🔄 Resend OTP"}
                         </button>
@@ -1926,7 +1814,7 @@ export default function StudentRegister() {
                     ? "⏳ Creating your account..."
                     : !otpVerified
                     ? "🔒 Verify Mobile First"
-                    : "Create account & continue to payment →"}
+                    : "Complete Registration →"}
                 </button>
 
                 {/* LOGIN */}
