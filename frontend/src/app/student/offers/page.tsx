@@ -2375,7 +2375,7 @@ const closeOfferDetails = () => {
 
                           {!hasPremiumOffer && (baseDiscount > 0 || offer.discount) && (
                             <span className="rounded-full bg-emerald-50 px-2 py-1 text-[9px] font-black text-emerald-700 sm:text-[10px]">
-                              🎁 {baseDiscount > 0 ? `${baseDiscount}% OFF · FREE` : offer.discount}
+                              🎁 {baseDiscount > 0 ? `${baseDiscount}% OFF` : offer.discount}
                             </span>
                           )}
                         </div>
@@ -2389,7 +2389,7 @@ const closeOfferDetails = () => {
                                 {baseDiscount}%
                               </span>
                               <span className="text-[10px] font-black leading-tight text-emerald-800 sm:text-base">
-                                OFF · FREE
+                                OFF
                               </span>
                               {offer.freeOfferText?.trim() && (
                                 <span className="mt-0.5 line-clamp-1 text-[8px] font-bold leading-tight text-emerald-800 sm:mt-1 sm:text-xs">
