@@ -2693,9 +2693,11 @@ const closeOfferDetails = () => {
                   🎁 Offer
                 </p>
 
-                <h3 className="mt-2 text-2xl font-black leading-tight text-[#b18a16]">
-                  {detailsOffer.title || "SBC Offer"}
-                </h3>
+                {detailsOffer.title?.trim() && (
+                  <h3 className="mt-2 text-2xl font-black leading-tight text-[#b18a16]">
+                    {detailsOffer.title}
+                  </h3>
+                )}
 
                 {(() => {
                   const status = offerPremiumStatuses[detailsOffer.id];
@@ -2705,7 +2707,7 @@ const closeOfferDetails = () => {
 
                   return (
                     <div className="mt-3 space-y-3">
-                      {(baseDiscount > 0 || detailsOffer.discount) && (
+                      {(baseDiscount > 0 || (detailsOffer.discount && !/^0(?:\.0+)?%?\s*OFF$/i.test(detailsOffer.discount.trim()))) && (
                         <p className="text-3xl font-black text-[#b18a16]">
                           {baseDiscount > 0 ? `${baseDiscount}% OFF` : detailsOffer.discount}
                         </p>
