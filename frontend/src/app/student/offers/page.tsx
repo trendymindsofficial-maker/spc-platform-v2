@@ -2373,11 +2373,18 @@ const closeOfferDetails = () => {
                             {offer.category || "Other"}
                           </span>
 
-                          {!hasPremiumOffer && (baseDiscount > 0 || offer.discount) && (
-                            <span className="rounded-full bg-emerald-50 px-2 py-1 text-[9px] font-black text-emerald-700 sm:text-[10px]">
-                              🎁 {baseDiscount > 0 ? `${baseDiscount}% OFF` : offer.discount}
-                            </span>
-                          )}
+                          {!hasPremiumOffer &&
+                            (baseDiscount > 0 ||
+                              (offer.discount && !/^0(?:\.0+)?%?\s*OFF$/i.test(offer.discount.trim())) ||
+                              offer.freeOfferText?.trim()) && (
+                              <span className="rounded-full bg-emerald-50 px-2 py-1 text-[9px] font-black text-emerald-700 sm:text-[10px]">
+                                🎁 {baseDiscount > 0
+                                  ? `${baseDiscount}% OFF`
+                                  : offer.discount && !/^0(?:\.0+)?%?\s*OFF$/i.test(offer.discount.trim())
+                                    ? offer.discount
+                                    : offer.freeOfferText?.trim()}
+                              </span>
+                            )}
                         </div>
 
                         {hasPremiumOffer && (
