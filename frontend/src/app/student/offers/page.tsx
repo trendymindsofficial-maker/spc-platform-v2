@@ -2323,9 +2323,9 @@ const closeOfferDetails = () => {
               return (
                 <article
                   key={offer.id}
-                  className="group h-[270px] overflow-hidden rounded-[1.35rem] border border-slate-200/80 bg-white shadow-[0_10px_32px_rgba(15,23,42,0.06)] transition duration-300 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-[0_16px_42px_rgba(21,87,214,0.10)] sm:h-auto"
+                  className="group h-auto overflow-hidden rounded-[1.35rem] border border-slate-200/80 bg-white shadow-[0_10px_32px_rgba(15,23,42,0.06)] transition duration-300 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-[0_16px_42px_rgba(21,87,214,0.10)]"
                 >
-                  <div className="grid h-full grid-cols-[42%_58%] items-stretch sm:h-auto sm:grid-cols-[34%_66%] lg:grid-cols-[38%_62%]">
+                  <div className="grid h-auto grid-cols-[42%_58%] items-stretch sm:grid-cols-[34%_66%] lg:grid-cols-[38%_62%]">
                     {/* OFFER IMAGE */}
                     <div className="relative min-h-full overflow-hidden bg-slate-100">
                       {(getOfferDesktopImage(offer) || getOfferMobileImage(offer)) ? (
@@ -2350,7 +2350,7 @@ const closeOfferDetails = () => {
                     </div>
 
                     {/* OFFER INFO */}
-                    <div className="flex min-h-0 min-w-0 flex-col overflow-hidden p-2.5 sm:p-4 lg:p-5">
+                    <div className="flex min-w-0 flex-col p-2.5 sm:p-4 lg:p-5">
                       <div>
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
@@ -2440,9 +2440,16 @@ const closeOfferDetails = () => {
                           </div>
                         )}
 
-                        <p className="mt-1 line-clamp-1 text-[8px] leading-3 text-slate-500 sm:mt-2 sm:line-clamp-2 sm:text-[10px] sm:leading-5">
-                          {offer.description || "Exclusive benefits available for SBC students."}
-                        </p>
+                        <div className="relative mt-2 overflow-hidden rounded-xl border border-dashed border-amber-400 bg-gradient-to-br from-[#fff9e9] to-[#fff1cf] px-2.5 py-2.5 shadow-[inset_0_1px_3px_rgba(180,120,20,0.06)] sm:mt-3 sm:rounded-2xl sm:px-3.5 sm:py-3">
+                          <span aria-hidden="true" className="pointer-events-none absolute -left-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border border-amber-300 bg-white" />
+                          <span aria-hidden="true" className="pointer-events-none absolute -right-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border border-amber-300 bg-white" />
+                          <div className="flex items-start gap-2">
+                            <span aria-hidden="true" className="mt-0.5 shrink-0 text-sm sm:text-base">🎟️</span>
+                            <p className="min-w-0 whitespace-pre-wrap break-words text-[10px] font-semibold leading-[1.45] text-slate-800 sm:text-xs sm:leading-5">
+                              {offer.description || "Exclusive benefits available for SBC students."}
+                            </p>
+                          </div>
+                        </div>
 
                         {offer.businessAddress && (
                           <p className="mt-1 line-clamp-1 text-[7px] font-semibold leading-3 text-slate-400 sm:mt-1.5 sm:text-[9px]">
