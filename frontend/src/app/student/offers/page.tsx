@@ -1830,7 +1830,7 @@ const redeemMyBenefit = async () => {
                   </h3>
 
                   <p className="mt-1 font-bold text-yellow-500">
-                    {getOfferDisplayText(selectedOffer)}
+                    SBC OFFER
                   </p>
 
                   <p className="mt-2 text-sm text-gray-600">
