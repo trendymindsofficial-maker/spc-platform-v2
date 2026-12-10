@@ -27,6 +27,7 @@ interface Offer {
   id: string;
   title?: string;
   discount?: string;
+  couponDisplayText?: string;
   description?: string;
   category?: string;
   image?: string;
@@ -158,9 +159,10 @@ const [scannerOpen, setScannerOpen] = useState(false);
             ...(pendingOffer || {}),
             id: String(pendingOffer?.id || data.offerId || ""),
             title: String(pendingOffer?.title || data.offerTitle || "SBC Offer"),
-            discount: data.appliedDiscountPercent != null
-              ? `${Number(data.appliedDiscountPercent)}% OFF`
-              : String(data.offerDiscount || pendingOffer?.discount || ""),
+            discount: String(data.couponDisplayText || pendingOffer?.couponDisplayText || "").trim() ||
+              (data.appliedDiscountPercent != null
+                ? `${Number(data.appliedDiscountPercent)}% OFF`
+                : String(data.offerDiscount || pendingOffer?.discount || "")),
             businessId,
             businessName: String(
               data.businessName ||
@@ -324,6 +326,7 @@ const [scannerOpen, setScannerOpen] = useState(false);
           id: item.id,
           title: offer.title || "",
           discount: offer.discount || "",
+          couponDisplayText: String(offer.couponDisplayText || "").trim(),
           description: offer.description || "",
           category: offer.category || "Other",
           image: offer.image || offer.imageUrl || "",
@@ -811,9 +814,10 @@ const [scannerOpen, setScannerOpen] = useState(false);
           cardNumber,
           businessName: String(business.businessName || offer.businessName || "SBC Partner Business"),
           offerTitle: String(offer.title || "SBC Offer"),
-          offerDiscount: result.appliedDiscountPercent != null
-            ? `${Number(result.appliedDiscountPercent)}% OFF`
-            : String(offer.discount || ""),
+          offerDiscount: String(offer.couponDisplayText || "").trim() ||
+            (result.appliedDiscountPercent != null
+              ? `${Number(result.appliedDiscountPercent)}% OFF`
+              : String(offer.discount || "")),
           appliedDiscountPercent: result.appliedDiscountPercent ?? undefined,
           baseDiscountPercent: result.baseDiscountPercent ?? undefined,
           extraDiscountPercent: result.extraDiscountPercent ?? undefined,

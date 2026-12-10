@@ -285,6 +285,7 @@ redemptionRouter.post(
         businessName || offer.businessName || "SBC Partner Business";
       const finalOfferTitle = offerTitle || offer.title || "SBC Offer";
       const finalDiscount = offerDiscount || offer.discount || "";
+      const couponDisplayText = String(offer.couponDisplayText || "").trim();
 
       // All writes happen atomically in this transaction.
       transaction.set(
@@ -323,6 +324,7 @@ redemptionRouter.post(
         offerId,
         offerTitle: finalOfferTitle,
         discount: finalDiscount,
+        couponDisplayText,
         appliedDiscountPercent: offerDiscountResult.totalDiscountPercent,
         baseDiscountPercent: offerDiscountResult.baseDiscountPercent,
         extraDiscountPercent: offerDiscountResult.extraDiscountPercent,
@@ -355,6 +357,7 @@ redemptionRouter.post(
         offerId,
         offerTitle: finalOfferTitle,
         offerDiscount: finalDiscount,
+        couponDisplayText,
         appliedDiscountPercent: offerDiscountResult.totalDiscountPercent,
         baseDiscountPercent: offerDiscountResult.baseDiscountPercent,
         extraDiscountPercent: offerDiscountResult.extraDiscountPercent,

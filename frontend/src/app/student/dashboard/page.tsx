@@ -1280,9 +1280,10 @@ export default function StudentDashboard() {
             cardNumber: String(data.studentCardNumber || student.cardNumber || ""),
             businessName: String(data.businessName || "SBC Partner Business"),
             offerTitle: String(data.offerTitle || "SBC Offer"),
-            offerDiscount: data.appliedDiscountPercent != null
-              ? `${Number(data.appliedDiscountPercent)}% OFF`
-              : String(data.offerDiscount || ""),
+            offerDiscount: String(data.couponDisplayText || "").trim() ||
+              (data.appliedDiscountPercent != null
+                ? `${Number(data.appliedDiscountPercent)}% OFF`
+                : String(data.offerDiscount || "")),
             appliedDiscountPercent: Number(data.appliedDiscountPercent || 0),
             baseDiscountPercent: Number(data.baseDiscountPercent || 0),
             extraDiscountPercent: Number(data.extraDiscountPercent || 0),
@@ -1329,9 +1330,10 @@ export default function StudentDashboard() {
                         ...item,
                         businessName: String(data.businessName || item.businessName),
                         offerTitle: String(data.offerTitle || item.offerTitle),
-                        offerDiscount: data.appliedDiscountPercent != null
-                          ? `${Number(data.appliedDiscountPercent)}% OFF`
-                          : String(data.offerDiscount || item.offerDiscount || ""),
+                        offerDiscount: String(data.couponDisplayText || "").trim() ||
+                          (data.appliedDiscountPercent != null
+                            ? `${Number(data.appliedDiscountPercent)}% OFF`
+                            : String(data.offerDiscount || item.offerDiscount || "")),
                         appliedDiscountPercent: data.appliedDiscountPercent != null
                           ? Number(data.appliedDiscountPercent)
                           : item.appliedDiscountPercent,

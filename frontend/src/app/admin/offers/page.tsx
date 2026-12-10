@@ -36,6 +36,7 @@ interface Offer {
   premiumValidityDays?: number;
   freeOfferText?: string;
   premiumOfferText?: string;
+  couponDisplayText?: string;
 }
 
 interface Category {
@@ -63,6 +64,7 @@ export default function AdminOffers() {
   const [editExtraDiscount, setEditExtraDiscount] = useState("10");
   const [editFreeOfferText, setEditFreeOfferText] = useState("");
   const [editPremiumOfferText, setEditPremiumOfferText] = useState("");
+  const [editCouponDisplayText, setEditCouponDisplayText] = useState("");
   const [editPremiumEnabled, setEditPremiumEnabled] = useState(true);
   const [editCategory, setEditCategory] = useState("");
   const [editDescription, setEditDescription] = useState("");
@@ -97,6 +99,7 @@ export default function AdminOffers() {
           discount: raw.discount || "",
           freeOfferText: raw.freeOfferText || "",
           premiumOfferText: raw.premiumOfferText || "",
+          couponDisplayText: raw.couponDisplayText || "",
           baseDiscountPercent: Number.isInteger(Number(raw.baseDiscountPercent)) ? Number(raw.baseDiscountPercent) : 10,
           extraDiscountPercent: Number.isInteger(Number(raw.extraDiscountPercent)) ? Number(raw.extraDiscountPercent) : 10,
           totalDiscountPercent: Number.isInteger(Number(raw.totalDiscountPercent)) ? Number(raw.totalDiscountPercent) : 20,
@@ -159,6 +162,7 @@ export default function AdminOffers() {
     setEditExtraDiscount(String(offer.extraDiscountPercent ?? 10));
     setEditFreeOfferText(offer.freeOfferText || "");
     setEditPremiumOfferText(offer.premiumOfferText || "");
+    setEditCouponDisplayText(offer.couponDisplayText || "");
     setEditPremiumEnabled(offer.premiumEnabled !== false);
     setEditCategory(offer.category || "");
     setEditDescription(offer.description || "");
@@ -370,6 +374,7 @@ export default function AdminOffers() {
         premiumEnabled: editPremiumEnabled,
         freeOfferText: editFreeOfferText.trim(),
         premiumOfferText: editPremiumOfferText.trim(),
+        couponDisplayText: editCouponDisplayText.trim(),
         premiumUnlockAmount: 39,
         premiumValidityDays: 30,
         category,
@@ -392,6 +397,7 @@ export default function AdminOffers() {
         premiumEnabled: editPremiumEnabled,
         freeOfferText: editFreeOfferText.trim(),
         premiumOfferText: editPremiumOfferText.trim(),
+        couponDisplayText: editCouponDisplayText.trim(),
         premiumUnlockAmount: 39,
         premiumValidityDays: 30,
         category,
@@ -976,6 +982,17 @@ export default function AdminOffers() {
                           disabled={!editPremiumEnabled}
                           className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm font-semibold outline-none focus:border-[#d4af37] disabled:opacity-50"
                         />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="mb-2 block text-[10px] font-black uppercase tracking-wider text-slate-500">
+                          Coupon Display Text
+                        </label>
+                        <input type="text" value={editCouponDisplayText}
+                          onChange={(e) => setEditCouponDisplayText(e.target.value)}
+                          placeholder="Example: Dessert Nutella Brownie Free / 10% OFF / Buy 1 Get 1"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm font-semibold outline-none focus:border-[#d4af37]"
+                        />
+                        <p className="mt-1 text-xs text-slate-500">This exact text will appear on the student's redemption coupon.</p>
                       </div>
                       <div className="sm:col-span-2">
                         <label className="flex items-center gap-3 text-sm font-semibold">

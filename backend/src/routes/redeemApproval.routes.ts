@@ -647,6 +647,9 @@ redeemApprovalRouter.post(
           request.offerDiscount ||
           offer.discount ||
           "",
+        couponDisplayText: String(
+          offer.couponDisplayText || request.couponDisplayText || ""
+        ).trim(),
         appliedDiscountPercent: offerDiscountResult.totalDiscountPercent,
         baseDiscountPercent: offerDiscountResult.baseDiscountPercent,
         extraDiscountPercent: offerDiscountResult.extraDiscountPercent,
